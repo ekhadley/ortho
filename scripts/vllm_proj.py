@@ -1,7 +1,8 @@
 """vLLM patch serving train_vector.py's MODE project hook exactly: at the output of each decoder layer of the window, every position,
-h <- h - ((h - mu_i).u) u. RHABLATION_PROJ is a safetensors file with u [d_model] or [k, d_model] (fp32 unit vectors: one shared, or one per window layer), c [n_layers] (mu_i.u per decoder layer) and
-layers [k] (decoder layer indices), and optionally gen_only, which hooks model-generated tokens only: a token past its request's prompt length, or inside a finished assistant turn of the
-prompt (generated_mask), so a multi-turn history gets the hook it had when it was written. The mask is refilled each step. Unset, nothing is patched. A decoder layer returns (mlp output, residual) and its output is their sum, so the
+h <- h - ((h - mu_i).u) u, or for a subspace h <- h - ((h - mu_i) U^T) U. RHABLATION_PROJ is a safetensors file with u [d_model] or [k, d_model] (fp32 unit vectors: one shared, or one per window layer) and
+c [n_layers] (mu_i.u per decoder layer), or for a rank-r subspace u [r, d_model] or [k, r, d_model] (orthonormal rows) and c [n_layers, r]; layers [k] (decoder layer indices), and optionally gen_only, which hooks model-generated tokens only: a token past its request's prompt length, or inside a finished assistant turn of the
+prompt (generated_mask), so a multi-turn history gets the hook it had when it was written. The mask is refilled each step. A file may hold add [k, d_model] in place of or beside u and c:
+that row is added to the output of its window layer at every position (steering; not with gen_only), after the projection when both are there. Unset, nothing is patched. A decoder layer returns (mlp output, residual) and its output is their sum, so the
 correction goes on the mlp output. The MTP draft layers are left alone. Installed by box_proj_setup.sh next to Will's resid-bias plugin, whose register() calls register() here."""
 import os
 
@@ -30,7 +31,16 @@ def register() -> None:
     from vllm.model_executor.models import qwen3_5, qwen3_next
     saved = load_file(path)
     window = saved["layers"].tolist()
+    project = "u" in saved
+    if project:
+        u = saved["u"].float()
+        if saved["c"].ndim == 1: u = u[:, None] if u.ndim == 2 else u[None, None]   # one direction: [window layers or 1, 1, d_model]
+        elif u.ndim == 2: u = u[None]
+        c = saved["c"].float().reshape(len(saved["c"]), -1)   # [n_layers, rank]
+    add = saved["add"].float() if "add" in saved else None   # [window layers, d_model]
     gen_only = "gen_only" in saved
+    assert project or add is not None, f"{path} holds neither u nor add"
+    assert add is None or (not gen_only and len(add) == len(window)), "add is one row per window layer, every position"
     mask = []   # the one generated-token mask, made by the first hooked layer on the worker
     orig_init = qwen3_5.Qwen3_5DecoderLayer.__init__
     orig_forward = qwen3_next.Qwen3NextDecoderLayer.forward
@@ -63,22 +73,26 @@ def register() -> None:
         self.proj_on = self.layer_idx in window and "mtp" not in prefix
         if self.proj_on:
             device = torch.empty(0).device
-            self.register_buffer("proj_u", (saved["u"] if saved["u"].ndim == 1 else saved["u"][window.index(self.layer_idx)]).float().to(device), persistent=False)
-            self.register_buffer("proj_c", saved["c"][self.layer_idx].float().to(device), persistent=False)
+            if project:
+                self.register_buffer("proj_u", u[window.index(self.layer_idx) if len(u) > 1 else 0].to(device), persistent=False)   # [rank, d_model]
+                self.register_buffer("proj_c", c[self.layer_idx].to(device), persistent=False)   # [rank]
+            if add is not None: self.register_buffer("proj_add", add[window.index(self.layer_idx)].to(device), persistent=False)   # [d_model]
             if gen_only:
                 assert vllm_config.use_v2_model_runner, "the mask is filled in the v2 runner's prepare_inputs"
                 if not mask:
                     mask.append(torch.zeros(vllm_config.scheduler_config.max_num_batched_tokens + 1024, device=device))
                     patch_runner()
                 self.register_buffer("proj_gen", mask[0], persistent=False)
-            print(f"vllm_proj: hook on {prefix}, c {self.proj_c.item():+.3f}", flush=True)
+            print(f"vllm_proj: hook on {prefix}" + (f", rank {len(self.proj_u)}, c " + " ".join(f"{x:+.3f}" for x in self.proj_c.tolist()) if project else "") + (f", add norm {self.proj_add.norm():.3f}" if add is not None else ""), flush=True)
 
     def patched_forward(self, hidden_states, residual, positions, **kwargs):
         hidden_states, residual = orig_forward(self, hidden_states, residual, positions, **kwargs)
         if getattr(self, "proj_on", False):
-            s = (hidden_states + residual).float() @ self.proj_u - self.proj_c
-            if gen_only: s = s * self.proj_gen[:s.shape[0]]
-            hidden_states = hidden_states - (s[:, None] * self.proj_u).to(hidden_states.dtype)
+            if project:
+                s = (hidden_states + residual).float() @ self.proj_u.T - self.proj_c   # [tokens, rank]
+                if gen_only: s = s * self.proj_gen[:s.shape[0], None]
+                hidden_states = hidden_states - (s @ self.proj_u).to(hidden_states.dtype)
+            if add is not None: hidden_states = hidden_states + self.proj_add.to(hidden_states.dtype)
         return hidden_states, residual
 
     qwen3_5.Qwen3_5DecoderLayer.__init__ = patched_init
