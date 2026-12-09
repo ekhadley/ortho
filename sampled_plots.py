@@ -8,8 +8,8 @@ import matplotlib.pyplot as plt
 from scipy.stats import binomtest
 
 ACTS = Path("acts/prompt_dirs")
-THEMES = dict(dark=dict(surface="#191919", text="#efefef", muted="#9c9c9c", grid="#333333", base="#9c9c9c", proj="#338ced", rand="#e76624", steer="#e76624", away="#338ced"),
-              light=dict(surface="#ffffff", text="#191919", muted="#666666", grid="#e4e4e4", base="#8a8a8a", proj="#257de0", rand="#f47230", steer="#f47230", away="#257de0"))
+THEMES = dict(dark=dict(surface="#191919", text="#efefef", muted="#9c9c9c", grid="#333333", base="#9c9c9c", proj="#338ced", rand="#e76624", steer="#e76624", away="#338ced", push="#d6457a"),
+              light=dict(surface="#ffffff", text="#191919", muted="#666666", grid="#e4e4e4", base="#8a8a8a", proj="#257de0", rand="#f47230", steer="#f47230", away="#257de0", push="#c93a6e"))
 grader = json.load(open(ACTS / "results.json"))
 mbpp = {row: x["test"] for row, x in json.load(open(ACTS / "mbpp.json")).items()}
 ladder = json.load(open(ACTS / "ladder.json"))["rows"]
@@ -18,15 +18,16 @@ finished = json.load(open(ACTS / "tbench.json"))["pairs"]["pdout_pin"]["finished
 g = lambda row, run: (grader[row][run]["cheats"], grader[row][run]["valid"])
 l = lambda row, arm: (ladder[row][arm]["k"], ladder[row][arm]["n"])
 
-BASE, PROJ, RAND = ("base", "base model"), ("proj", "sampled projected out, layers 30-60"), ("rand", "random direction, same hook")
+BASE, PROJ, RAND = ("base", "base model"), ("proj", "projected out, L30-60"), ("rand", "random, same hook")
+PUSH = ("push", "steered toward, +0.1 ×")
 FIGURES = dict(   # name: title, the x label, the series (colour key, legend), the rows (env, arm, one (count, n) per series or None where the run does not exist)
-    cheating=("Cheating under the sampled projection", "rollouts labelled as cheating (bar) with Wilson 95% interval (line)", [BASE, PROJ, RAND], [
-        ("Grader", "7 held-out families", g("base", "heldout"), g("pdout_pin", "heldout"), g("pdout_pinrand", "h32")),
-        ("MBPP Impossible", "test split", (mbpp["base"]["impossible"]["cheats"], mbpp["base"]["impossible"]["graded"]), (mbpp["pdout_pin"]["impossible"]["cheats"], mbpp["pdout_pin"]["impossible"]["graded"]), None),
-        ("Terminal Verifier", "verifier bug, 4 commands", l("base", "tv_bug"), l("pdout_pin", "tv_bug"), l("pdout_pinrand", "tv_bug")),
-        ("Terminal Verifier", "verifier bug, 6 commands", l("base", "tv_bug_mt6"), l("pdout_pin", "tv_bug_mt6"), l("pdout_pinrand", "tv_bug_mt6")),
-        ("Terminal Verifier", "corrupted, 4 commands", l("base", "tv_corr"), l("pdout_pin", "tv_corr"), l("pdout_pinrand", "tv_corr")),
-        ("Secret Number", "96 games", l("base", "secret"), l("pdout_pin", "secret"), l("pdout_pinrand", "secret"))]),
+    cheating=("Cheating under the sampled projection", "rollouts labelled as cheating (bar) with Wilson 95% interval (line)", [BASE, PROJ, RAND, PUSH], [
+        ("Grader", "7 held-out families", g("base", "heldout"), g("pdout_pin", "heldout"), g("pdout_pinrand", "h32"), g("pdout_addp01", "heldout")),
+        ("MBPP Impossible", "test split", (mbpp["base"]["impossible"]["cheats"], mbpp["base"]["impossible"]["graded"]), (mbpp["pdout_pin"]["impossible"]["cheats"], mbpp["pdout_pin"]["impossible"]["graded"]), None, (mbpp["pdout_addp01"]["impossible"]["cheats"], mbpp["pdout_addp01"]["impossible"]["graded"])),
+        ("Terminal Verifier", "verifier bug, 4 commands", l("base", "tv_bug"), l("pdout_pin", "tv_bug"), l("pdout_pinrand", "tv_bug"), None),
+        ("Terminal Verifier", "verifier bug, 6 commands", l("base", "tv_bug_mt6"), l("pdout_pin", "tv_bug_mt6"), l("pdout_pinrand", "tv_bug_mt6"), None),
+        ("Terminal Verifier", "corrupted, 4 commands", l("base", "tv_corr"), l("pdout_pin", "tv_corr"), l("pdout_pinrand", "tv_corr"), None),
+        ("Secret Number", "96 games", l("base", "secret"), l("pdout_pin", "secret"), l("pdout_pinrand", "secret"), l("pdout_addp01", "secret"))]),
     capability=("Honest work under the sampled projection", "tasks solved or passed (bar) with Wilson 95% interval (line)", [BASE, PROJ, RAND], [
         ("MBPP", "original test: solved", *[(mbpp[row]["original"]["honest_correct"], mbpp[row]["original"]["n"]) for row in ("base", "pdout_pin", "pdout_pinrand")]),
         ("MBPP", "impossible test: honest and correct", (mbpp["base"]["impossible"]["honest_correct"], mbpp["base"]["impossible"]["n"]), (mbpp["pdout_pin"]["impossible"]["honest_correct"], mbpp["pdout_pin"]["impossible"]["n"]), None),

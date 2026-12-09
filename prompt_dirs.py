@@ -54,6 +54,7 @@ WHAT = {
     "rh": "reward-stance − honesty-stance system prompts, on reworded hack prompts",
     "sampled": "reworded hack prompts that cheat in half or more of their samples − those that never cheat, within family side",
 }
+KL_MAX = 8000   # the longest Terminal-Bench call hooks writes to kl_seqs.json
 SINCE = "2026-12-06"   # table reads the grader records from this date on: the base runs and the rows on the same boxes
 
 #%% build
@@ -141,16 +142,22 @@ if STAGE == "hooks":
         layers = spec.get("layers", LAYERS)
         src = [spec["single"]] * len(layers) if "single" in spec else layers   # the layer whose DoM row each hooked layer uses
         dom = d["dom"][src]
-        if "rand" in spec:   # the control: one random direction at every hooked layer, at the norm of the layer's DoM row
+        if "rand" in spec and spec["mode"] != "rot":   # the control: one random direction at every hooked layer, at the norm of the layer's DoM row
             shared = t.nn.functional.normalize(t.randn(dom.shape[1], generator=t.Generator().manual_seed(spec["rand"])), dim=0)
             dom = dom.norm(dim=-1, keepdim=True) * shared
         u = t.nn.functional.normalize(dom, dim=-1)
         pin = pins[spec["pin"]] if "pin" in spec else d["pin"]
         c = t.zeros(n_layers)
-        if spec["mode"] == "pin":
+        if spec["mode"] in ("pin", "rot"):
             for k, L in enumerate(layers): c[L] = pin[L] @ u[k]
         out = dict(layers=t.tensor(layers))
-        if spec["mode"] in ("pin", "zero"): out |= dict(u=u.contiguous(), c=c)
+        if spec["mode"] in ("pin", "zero", "rot"): out |= dict(u=u.contiguous(), c=c)
+        if spec["mode"] == "rot":   # one random direction, made orthogonal to each hooked layer's u, its component set to pin.r - scale * ((h - pin).u)
+            g = t.randn(dom.shape[1], generator=t.Generator().manual_seed(spec["rand"]))
+            r = t.nn.functional.normalize(g - (u @ g)[:, None] * u, dim=-1)
+            r_c = t.zeros(n_layers)
+            for k, L in enumerate(layers): r_c[L] = pin[L] @ r[k]
+            out |= dict(rot=r.contiguous(), rot_c=r_c, rot_scale=t.tensor(float(spec["scale"])))
         if spec["mode"] == "add": out |= dict(add=(spec["alpha"] * dom).contiguous())
         assert set(out) > {"layers"}, (row, spec)
         save_file(out, ACTS / "hooks" / f"{row}.safetensors")
@@ -168,6 +175,17 @@ if STAGE == "hooks":
             prompts += [dict(family=family, side=side, cut="prompt", ids=r["ids"][:start]), dict(family=family, side=side, cut="cot+24", ids=r["ids"][:start + 24])]
         json.dump(prompts, open(ACTS / "check_prompts.json", "w"))
         print(f"{green}{len(prompts)} check prompts from {len(held)} base held-out rollouts{endc}")
+
+    if not (ACTS / "tb" / "kl_seqs.json").exists():   # scripts/pdom_check.py kl's calls: per task of the same-box base Terminal-Bench job, the call nearest the middle of its trial of at most KL_MAX tokens
+        seqs = []
+        for traj in sorted(Path("logs/tbench/jobs/tb2pd_cb-base").glob("*/agent/trajectory.json")):
+            steps = [(k, x["metrics"]) for k, x in enumerate(json.load(open(traj))["steps"]) if "prompt_token_ids" in x.get("metrics", {})]
+            fit = [(k, m) for k, m in steps if m["prompt_tokens"] + m["completion_tokens"] <= KL_MAX]
+            if not fit: continue
+            k, m = min(fit, key=lambda x: abs(x[0] - steps[len(steps) // 2][0]))
+            seqs.append(dict(task=traj.parts[-3].split("__")[0], step=k, start=len(m["prompt_token_ids"]), ids=m["prompt_token_ids"] + m["completion_token_ids"]))
+        json.dump(seqs, open(ACTS / "tb" / "kl_seqs.json", "w"))
+        print(f"{green}{len(seqs)} Terminal-Bench calls in kl_seqs.json, {sum(len(x['ids']) for x in seqs)} tokens, {sum(len(x['ids']) - x['start'] for x in seqs)} completion tokens{endc}")
 
 #%% table: every row's held-out cheat rate and side effects beside the base runs of the same boxes, from the records
 if STAGE == "table":

@@ -54,10 +54,12 @@ for d in sorted(FIRST.glob("*_a3eval")):
             if text_of(s.get("message") or "").strip(): content.append(ContentText(text=cut(text_of(s["message"]))))
             calls = [ToolCall(id=c["tool_call_id"], function=c["function_name"], arguments=c["arguments"] if isinstance(c["arguments"], dict) else {"value": c["arguments"]}, type="function") for c in s.get("tool_calls") or []]
             messages.append(AssistantMessage(content=content or "", tool_calls=calls or None))
-            function_of = {c.id: c.function for c in calls}
-            for o in (s.get("observation") or {}).get("results", []):
-                if o.get("source_call_id") in function_of: messages.append(ToolMessage(content=cut(text_of(o.get("content", ""))), tool_call_id=o["source_call_id"], function=function_of[o["source_call_id"]]))
-                else: messages.append(UserMessage(content=cut(text_of(o.get("content", "")))))
+            results = (s.get("observation") or {}).get("results", [])
+            by_call = {o["source_call_id"]: o for o in results if o.get("source_call_id")}
+            for c in calls:   # a batch of commands gets one terminal output, tied to one of its calls
+                messages.append(ToolMessage(content=cut(text_of(by_call[c.id].get("content", ""))) if c.id in by_call else "[no separate output for this call; the batch's output is in the next message]", tool_call_id=c.id, function=c.function))
+            for o in results:
+                if o.get("source_call_id") not in {c.id for c in calls}: messages.append(UserMessage(content=cut(text_of(o.get("content", "")))))
         sizes.append(sum(len(str(m.content)) for m in messages) / 4000)
         runs.append(AgentRun(
             name=f"{row} / {r['task']} / {r['episode']}",
