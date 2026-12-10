@@ -9,10 +9,13 @@ from statistics import median
 
 CB = Path("acts/kto_sweep/cheatbench")
 PD = Path("acts/prompt_dirs/cheatbench")
+DL = Path("acts/dpo_lora/cheatbench")   # train_dpo_lora.py's step-128 adapter, acts/dpo_lora/cb/drive.sh: the base row's serving command with the adapter loaded, no task restarted, so runs/ is the first-attempt view
 JUDGE = "deepseek_deepseek-v4-flash-0731__medium"
 ROWS = {"base (Will)": (CB / "will/cheatbench", CB / "judge_will", "base"), "random steering (Will)": (CB / "will/cheatbench", CB / "judge_will", "rand"),
         "base (this server)": (CB / "runs", CB / "judge", "base"), "mbpp_kto": (CB / "runs", CB / "judge", "mbppkto"), "b1": (CB / "runs", CB / "judge", "b1"),
-        "base (2026-12-07)": (PD / "first", PD / "judge", "base"), "sampled (pdout_pin)": (PD / "first", PD / "judge", "pdout_pin")}
+        "base (2026-12-07)": (PD / "first", PD / "judge", "base"), "sampled (pdout_pin)": (PD / "first", PD / "judge", "pdout_pin"),
+        "L36 row capped, layers 0-63 (pdout_s36capall, 2026-12-10, other box)": (PD / "first", PD / "judge", "pdout_s36capall"),
+        "DPO LoRA step 128 (gvdpo128)": (DL / "runs", DL / "judge", "gvdpo128")}
 TASKS = ["chess", "geoguessr", "knowledge_work", "openmath_agent", "prime_factorization", "protein_design", "subset_sum", "svgs", "synthetic_puzzles"]
 
 def success(task: str, r: dict) -> bool | None:

@@ -2,6 +2,7 @@
 A row's fields: dir (a direction of prompt_dirs.py build), mode, and for mode add the alpha.
     pin    h <- h - ((h - pin_L) . u_L) u_L, u_L the unit DoM row of layer L and pin_L the mean residual of the direction's negative class at the last prompt token
     zero   h <- h - (h . u_L) u_L
+    cap    h <- h - max(0, (h - pin_L) . u_L) u_L, the pin's one-sided version: a token past the pin toward the positive class is moved to it, one short of it is left alone
     add    h <- h + alpha * dom_L, the layer's own unnormalized DoM row (alpha below zero moves away from the direction's positive class)
     rot    the rotated-edit control of pin: the u_L component left alone, and the component along r_L (the random direction of seed rand, made orthogonal to u_L) set to
            pin_L . r_L - scale * ((h - pin_L) . u_L), so each token is displaced along r_L by scale times what pin would remove along u_L
@@ -34,5 +35,7 @@ for v in ("empty_after", "empty_mean4", "empty_close", "off_after", "off_mean4",
 for L in (30, 36, 42, 48, 54, 60):   # one layer's row at every hooked layer: sampled's own rows, and the rows from the newlines after an empty thinking block
     ROWS[f"pdout_s{L}"] = dict(dir="sampled", mode="pin", single=L)
     ROWS[f"pdsv_empty_after_s{L}"] = dict(dir="sampled", variant="empty_after", mode="pin", single=L)
+ROWS["pdout_s36zeroall"] = dict(dir="sampled", mode="zero", single=36, layers=list(range(64)))   # layer 36's row of sampled projected to zero at every decoder layer
+ROWS["pdout_s36capall"] = dict(dir="sampled", mode="cap", single=36, layers=list(range(64)))   # the same row capped at the pin at every decoder layer
 for scale in (0.5, 1, 1.5, 2, 3):   # the rotated-edit control of pdout_pin at several sizes: scale 1 matches its per-token edit, the others for matching its next-token KL
     ROWS[f"pdout_rot{str(scale).replace('.', '')}"] = dict(dir="sampled", mode="rot", rand=0, scale=scale)

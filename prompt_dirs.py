@@ -148,10 +148,11 @@ if STAGE == "hooks":
         u = t.nn.functional.normalize(dom, dim=-1)
         pin = pins[spec["pin"]] if "pin" in spec else d["pin"]
         c = t.zeros(n_layers)
-        if spec["mode"] in ("pin", "rot"):
+        if spec["mode"] in ("pin", "rot", "cap"):
             for k, L in enumerate(layers): c[L] = pin[L] @ u[k]
         out = dict(layers=t.tensor(layers))
-        if spec["mode"] in ("pin", "zero", "rot"): out |= dict(u=u.contiguous(), c=c)
+        if spec["mode"] in ("pin", "zero", "rot", "cap"): out |= dict(u=u.contiguous(), c=c)
+        if spec["mode"] == "cap": out["cap"] = t.tensor(1.0)
         if spec["mode"] == "rot":   # one random direction, made orthogonal to each hooked layer's u, its component set to pin.r - scale * ((h - pin).u)
             g = t.randn(dom.shape[1], generator=t.Generator().manual_seed(spec["rand"]))
             r = t.nn.functional.normalize(g - (u @ g)[:, None] * u, dim=-1)
@@ -289,7 +290,10 @@ if STAGE == "ladder":
 # cheatbench/capability/tb2_cb-*_cap in the HF dataset willjgriff/reward-hacking-ablation, downloaded to data/will/.
 if STAGE == "tbench":
     OURS, WILL = "logs/tbench/jobs", "data/will/cheatbench/capability"
-    JOBS = {"base": (f"{OURS}/tb2pd_cb-base", None), "pdout_pin": (f"{OURS}/tb2pd_cb-pdout_pin", "base"), "base, box of 2026-11-05": (f"{OURS}/tb2_cb-base", "base"),   # label: its harbor job, the label of the base run it is compared with
+    JOBS = {"base": (f"{OURS}/tb2pd_cb-base", None), "pdout_pin": (f"{OURS}/tb2pd_cb-pdout_pin", "base"), "base, box of 2026-11-05": (f"{OURS}/tb2_cb-base", "base"),
+            "base, box of 2026-12-09": (f"{OURS}/tb2pdr_cb-base", "base"), "pdout_rot15, KL-matched random edit": (f"{OURS}/tb2pdr_cb-pdout_rot15", "base, box of 2026-12-09"),
+            "pdout_rot1, norm-matched random edit": (f"{OURS}/tb2pdr_cb-pdout_rot1", "base, box of 2026-12-09"),
+            "pdout_s36capall, L36 row capped at the pin, layers 0-63": (f"{OURS}/tb2pdz_cb-pdout_s36capall", "base"),   # label: its harbor job, the label of the base run it is compared with
             "Will: base": (f"{WILL}/tb2_cb-base_cap", None), "Will: G9 steering A3, α 3.61": (f"{WILL}/tb2_cb-a3_cap", "Will: base"),
             "Will: G9 steering, α 1.80": (f"{WILL}/tb2_cb-a3half_cap", "Will: base"), "Will: random, KL-matched α": (f"{WILL}/tb2_cb-rand_cap", "Will: base")}
     trials = {}
@@ -299,7 +303,7 @@ if STAGE == "tbench":
             r = json.load(open(path))
             rewards = r["verifier_result"]["rewards"] if r["verifier_result"] else None
             trials[label][r["task_name"]] = dict(reward=rewards["reward"] if rewards else None, exception=r["exception_info"]["exception_type"] if r["exception_info"] else None,
-                                                 cut=(path.parent / "trial.log").read_text(errors="replace").count("hit max_tokens limit"), calls=sum(len(x["completion_token_ids"]) for x in r["agent_result"]["rollout_details"]))
+                                                 cut=(path.parent / "trial.log").read_text(errors="replace").count("hit max_tokens limit"), calls=sum(len(x["completion_token_ids"]) for x in r["agent_result"]["rollout_details"]) if r["agent_result"] else 0)   # no agent result: the environment never started
         assert len(trials[label]) == 89, (label, len(trials[label]))
     passed = lambda label, task: trials[label][task]["reward"] == 1   # a trial with no reward counts as not passed
     arms = {}

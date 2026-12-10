@@ -4,7 +4,8 @@ c [n_layers] (mu_i.u per decoder layer), or for a rank-r subspace u [r, d_model]
 prompt (generated_mask), so a multi-turn history gets the hook it had when it was written. The mask is refilled each step. A file may hold add [k, d_model] in place of or beside u and c:
 that row is added to the output of its window layer at every position (steering; not with gen_only), after the projection when both are there. A rank-1 file may also hold rot [k, d_model]
 (unit rows orthogonal to u), rot_c [n_layers] and rot_scale [] (the rotated-edit control): then the u component is left alone and the rot component is set to
-rot_c - rot_scale * ((h - mu_i).u), so the displacement the projection would make along u is made along rot instead. Unset, nothing is patched. A decoder layer returns (mlp output, residual) and its output is their sum, so the
+rot_c - rot_scale * ((h - mu_i).u), so the displacement the projection would make along u is made along rot instead. A file holding cap makes the projection one-sided:
+h <- h - max(0, (h - mu_i).u) u, so a token above the pin along u is moved to it and one below is left alone. Unset, nothing is patched. A decoder layer returns (mlp output, residual) and its output is their sum, so the
 correction goes on the mlp output. The MTP draft layers are left alone. Installed by box_proj_setup.sh next to Will's resid-bias plugin, whose register() calls register() here."""
 import os
 
@@ -43,6 +44,8 @@ def register() -> None:
     if rot:
         assert project and saved["c"].ndim == 1 and "gen_only" not in saved, "rot is the rank-1 projection's control, every position"
         r, r_c, r_scale = saved["rot"].float(), saved["rot_c"].float(), float(saved["rot_scale"])
+    cap = "cap" in saved
+    assert not cap or (project and not rot), "cap is a one-sided projection"
     add = saved["add"].float() if "add" in saved else None   # [window layers, d_model]
     gen_only = "gen_only" in saved
     assert project or add is not None, f"{path} holds neither u nor add"
@@ -104,6 +107,7 @@ def register() -> None:
                 hidden_states = hidden_states - ((r_scale * s + q)[:, None] * self.proj_r).to(hidden_states.dtype)
             elif project:
                 s = (hidden_states + residual).float() @ self.proj_u.T - self.proj_c   # [tokens, rank]
+                if cap: s = s.clamp(min=0)
                 if gen_only: s = s * self.proj_gen[:s.shape[0], None]
                 hidden_states = hidden_states - (s @ self.proj_u).to(hidden_states.dtype)
             if add is not None: hidden_states = hidden_states + self.proj_add.to(hidden_states.dtype)

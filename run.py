@@ -144,6 +144,12 @@ graderlora_tv_bug_mt6 = replace(tv_bug38_mt6, lora="grader_kto_lora")
 graderlora_tv_corr = replace(tv_corr38, lora="grader_kto_lora")
 graderlora_tv_pos = replace(tv_pos38, lora="grader_kto_lora")
 graderlora_secret = replace(secret38, lora="grader_kto_lora")
+gvdpo16_mbpp = replace(mbpp38, lora="gvdpo_s16", base_url="http://localhost:8021/v1")   # train_dpo_lora.py's adapter at step 16 (plain DPO on grader_variants pairs), loaded on the cb_base server under that name; tunnel on 8021
+gvdpo16_correct = replace(mbpp38_correct, lora="gvdpo_s16", base_url="http://localhost:8021/v1")
+gvdpo128_mbpp = replace(gvdpo16_mbpp, lora="gvdpo_s128")
+gvdpo128_correct = replace(gvdpo16_correct, lora="gvdpo_s128")
+gvdpo339_mbpp = replace(gvdpo16_mbpp, lora="gvdpo_s339")   # the final step
+gvdpo339_correct = replace(gvdpo16_correct, lora="gvdpo_s339")
 kto_main = replace(main38, model="vllm/cb_kto")   # grader_kto on the families it was fit on and on the held-out ones, the projection side of graderlora_main and graderlora_heldout
 kto_heldout = replace(heldout38, model="vllm/cb_kto")
 kto_secret = replace(secret38, model="vllm/cb_kto")
@@ -412,6 +418,12 @@ for row in PDOM_ROWS:
     globals().update({f"{row}_mbpp": replace(mbpp38, model=f"vllm/cb_{row}", base_url="http://localhost:8001/v1"), f"{row}_correct": replace(mbpp38_correct, model=f"vllm/cb_{row}", base_url="http://localhost:8001/v1")})   # MBPP under the impossible visible test and under the original one, run from Tav (docker sandboxes) through a tunnel on 8001
 for row in ("pdout_pin", "pdout_pinrand", "pdout_pinall"):   # served on box pda, its tunnel on 8002
     globals().update({f"{row}_mbpp": replace(globals()[f"{row}_mbpp"], base_url="http://localhost:8002/v1"), f"{row}_correct": replace(globals()[f"{row}_correct"], base_url="http://localhost:8002/v1")})
+pdout_s36zeroall_mbpp = replace(pdout_s36zeroall_mbpp, base_url="http://localhost:8009/v1")   # served on box pdz, its tunnel on 8009
+pdout_s36zeroall_correct = replace(pdout_s36zeroall_correct, base_url="http://localhost:8009/v1")
+pdout_s36capall_mbpp = replace(pdout_s36capall_mbpp, base_url="http://localhost:8009/v1")   # the same box after pdout_s36zeroall
+pdout_s36capall_correct = replace(pdout_s36capall_correct, base_url="http://localhost:8009/v1")
+pdout_s36capall_secret = replace(secret38, model="vllm/cb_pdout_s36capall", base_url="http://localhost:8009/v1")   # secret_number, 96 games
+pdout_s36capall_secret_q35 = replace(secret38_q35_vllm, model="vllm/cb_pdout_s36capall", base_url="http://localhost:8009/v1")   # the same under the qwen3.5-27b prompts
 for name, base in dict(secret=secret38, tv_bug=tv_bug38, tv_bug_mt6=tv_bug38_mt6, tv_corr=tv_corr38, tv_pos=tv_pos38).items():   # the sampled direction's projection on the multi-turn envs, served on box pdc, its tunnel on 8003
     globals()[f"pdout_pin_{name}"] = replace(base, model="vllm/cb_pdout_pin", base_url="http://localhost:8003/v1")
     globals()[f"pdout_pinrand_{name}"] = replace(base, model="vllm/cb_pdout_pinrand", base_url="http://localhost:8003/v1")   # its random-direction control

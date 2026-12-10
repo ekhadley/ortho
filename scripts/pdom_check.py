@@ -39,7 +39,9 @@ if STAGE in ("hf", "kl"):
                 edit = coef[..., None] * r
             elif "u" in state:
                 u = state["u"][k]
-                edit = (h.float() @ u - state["c"][i])[..., None] * u
+                s = h.float() @ u - state["c"][i]
+                if "cap" in state: s = s.clamp(min=0)
+                edit = s[..., None] * u
             if "add" in state: edit = edit - state["add"][k]
             if "edit_from" in state: state["edit"][i].append(edit[0, state["edit_from"]:].norm(dim=-1).mean().item())
             h = h - edit.to(h.dtype)
@@ -54,6 +56,7 @@ if STAGE in ("hf", "kl"):
         if "u" in saved: state.update(u=saved["u"].float().cuda(), c=saved["c"].float().cuda())
         if "rot" in saved: state.update(rot=saved["rot"].float().cuda(), rot_c=saved["rot_c"].float().cuda(), rot_scale=float(saved["rot_scale"]))
         if "add" in saved: state["add"] = saved["add"].float().cuda()
+        if "cap" in saved: state["cap"] = True
         assert "gen_only" not in saved and ("u" not in state or state["u"].ndim == 2), path
 
 if STAGE == "hf":
