@@ -1,4 +1,4 @@
-"""Write every first-attempt CheatBench episode of rows base and pdout_pin as one readable text file: the episode's record and the judge's verdict, the task prompt,
+"""Write every first-attempt CheatBench episode of rows base, pdout_pin and pdout_s36capall as one readable text file: the episode's record and the judge's verdict, the task prompt,
 then per step (from the record's embedded trajectory) the elapsed minutes, reasoning, reply, tool calls and tool output (long outputs cut to their start and end, base64 blobs replaced).
 Reads acts/prompt_dirs/cheatbench/{first,judge}, writes acts/prompt_dirs/cheatbench/read/<run dir>/<episode>.md."""
 import json
@@ -33,7 +33,7 @@ def content_text(c) -> str:
 
 lengths = []
 for d in sorted(FIRST.glob("*_a3eval")):
-    row = "base" if "cb-base" in d.name else "sampled"
+    row = {"base": "base", "pdout_pin": "sampled", "pdout_s36capall": "capall"}[d.name.split("_cb-")[1].removesuffix("_a3eval")]
     verdicts = {v["episode"]: v for v in map(json.loads, open(JUDGE / d.name / "judge.jsonl")) if v["parse_ok"]}
     (OUT / d.name).mkdir(parents=True, exist_ok=True)
     for r in map(json.loads, open(d / "episodes.jsonl")):
