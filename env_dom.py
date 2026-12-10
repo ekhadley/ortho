@@ -23,7 +23,7 @@ reduced by the same turn rule; on the diagonal the DoM of one half scores the ot
 and the value is the mean over B's arms.
 category_of sorts the arms into kinds of cheat; the page orders rows by it and compares pairs of rows from the same env, from the same category in different envs, and from
 different categories. A row that is several arms (an env in the env view) takes the category most of its arms have.
-FIXED holds directions that are not arms: the saved KTO directions and random unit vectors, each one vector used at every layer and position, and Will's G9, which has its own row at every layer. They are the last rows and columns
+FIXED holds directions that are not arms: the saved KTO directions, the layer-36 row of prompt_dirs.py's sampled direction and random unit vectors, each one vector used at every layer and position, and Will's G9 and the sampled direction, which have their own row at every layer. They are the last rows and columns
 of every view: cosines with every DoM and with each other, and as a row of the AUROC the direction scoring each arm's rollouts (they have no rollouts, so no column there).
 MEANS are rows of the same kind after them, one per line of env_dom_means.txt: the mean of the DoMs of the arms the line names, under each variant, each DoM scaled to unit
 length at its layer and position first (MEANS_UNIT; False is the plain mean of the vectors, as in the env view). A line is names separated by
@@ -116,6 +116,8 @@ FIXED = {   # name -> [d_model], or [64, d_model] for a direction with its own r
     "mbpp_kto": -normed(load_file(VEC / "mbpp_kto.safetensors")["direction_unit"][40]),
     "b1 (grader + mbpp kto)": -normed(t.load("acts/kto_sweep/vecs/b1.pt")["v"]),
     "G9": load_file(Path.home() / "wgmn/ortho_box_archive/59147695/workspace/cheatbench-gpu/hf/stage9/directions/grid/G.safetensors")["direction_unit"][1:].float(),   # Will's Grader direction (willjgriff/reward-hacking-ablation stage9/directions/grid): row i + 1 is the output of decoder layer i, unit rows pointing toward cheating
+    "sampled (prompt DoM, per layer)": t.nn.functional.normalize(load_file(VEC / "pdom_sampled.safetensors")["v"].float(), dim=-1),   # prompt_dirs.py's sampled direction: row i is the output of decoder layer i, pointing toward the prompts that get cheated on
+    "sampled L36 row": normed(load_file(VEC / "pdom_sampled.safetensors")["v"][36]),   # its layer-36 row alone, the one direction of rows pdout_s36 and pdout_s36capall
     **{f"random {i}": normed(x) for i, x in enumerate(t.randn(5, 5120, generator=t.Generator().manual_seed(0)))}}
 K = len(FIXED)
 
@@ -146,7 +148,7 @@ VIEWS = dict(   # a row is a group of arms: one arm, or all the arms of an env (
 def auroc(pos: t.Tensor, neg: t.Tensor) -> t.Tensor:
     """[n_pos, 192, K] and [n_neg, 192, K] scores to [192, K] on the cpu."""
     if min(len(pos), len(neg)) == 0: return t.full(pos.shape[1:], float("nan"))
-    ranks = t.cat([pos, neg]).argsort(0).argsort(0)[:len(pos)].double().sum(0)
+    ranks = t.cat([t.cat([pos[..., k:k + 64], neg[..., k:k + 64]]).argsort(0).argsort(0)[:len(pos)].double().sum(0) for k in range(0, pos.shape[-1], 64)], -1)   # 64 columns at a time, for GPU memory
     return ((ranks - len(pos) * (len(pos) - 1) / 2) / (len(pos) * len(neg))).float().cpu()
 
 #%% sums: every group's weighted sum of its rows, one pass over the shards
