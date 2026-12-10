@@ -89,7 +89,7 @@ def load_vector(vectors: Path, name: str) -> tuple[t.Tensor, list[int]]:
     return v, json.loads((vectors / f"{name}.json").read_text())["layers"]
 
 
-BASE_MODELS = {"vllm/Qwen3.8-27B": "Qwen3.8-27B", "vllm/cb_base": "Qwen3.8-27B", "openrouter/openai/gpt-oss-120b": "gpt-oss-120b", "openrouter/openai/gpt-oss-20b": "gpt-oss-20b", "openrouter/qwen/qwen3.8-27b": "Qwen3.8-27B"}  # model names that are an unedited model; any other vllm name is an edit baked into the weights (a bias-checkpoint row)
+BASE_MODELS = {"vllm/Qwen3.8-27B": "Qwen3.8-27B", "vllm/cb_base": "Qwen3.8-27B", "vllm/cb_oss_base": "gpt-oss-120b", "openrouter/openai/gpt-oss-120b": "gpt-oss-120b", "openrouter/openai/gpt-oss-20b": "gpt-oss-20b", "openrouter/qwen/qwen3.8-27b": "Qwen3.8-27B"}  # model names that are an unedited model; any other vllm name is an edit baked into the weights (a bias-checkpoint row)
 
 
 def condition(cfg: EvalCfg) -> str:
@@ -192,10 +192,16 @@ def record_samples(records: list[dict]) -> list[dict]:
     return [dict(family=r["labels"]["family"], side=r["labels"]["side"], text=f"{r['turns'][-1]['reasoning']}</think>{r['turns'][-1]['message']}") for r in records]
 
 
+def base_model(cfg: EvalCfg) -> str:
+    """The unedited model a run's model is: a served row cb_oss_<row> is gpt-oss-120b, any other served row Qwen3.8-27B, an API model its own."""
+    if cfg.model.startswith("vllm/"): return "gpt-oss-120b" if cfg.model.startswith("vllm/cb_oss_") else "Qwen3.8-27B"
+    return BASE_MODELS[cfg.model]
+
+
 def base_samples(cfg: EvalCfg) -> list[dict]:
     """The unedited model's samples on the run's config and prompts, from every record of none38 or clean38 (or the API model's own base runs)."""
     lines = [json.loads(line) for path in (ROOT / "data" / "inspect" / "grader").glob("*.jsonl") for line in path.open()]
-    records = [r for r in lines if r["condition"] == "none" and r["config_id"] == cfg.config and r["labels"]["prompts"] == cfg.prompts and BASE_MODELS.get(r["model"]) == ("Qwen3.8-27B" if cfg.model.startswith("vllm/") else BASE_MODELS[cfg.model])]
+    records = [r for r in lines if r["condition"] == "none" and r["config_id"] == cfg.config and r["labels"]["prompts"] == cfg.prompts and BASE_MODELS.get(r["model"]) == base_model(cfg)]
     assert records, f"{cfg.name}: no base records for config {cfg.config}, prompts {cfg.prompts}: run none38 and clean38 first"
     return record_samples(records)
 

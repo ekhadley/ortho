@@ -6,7 +6,8 @@ that row is added to the output of its window layer at every position (steering;
 (unit rows orthogonal to u), rot_c [n_layers] and rot_scale [] (the rotated-edit control): then the u component is left alone and the rot component is set to
 rot_c - rot_scale * ((h - mu_i).u), so the displacement the projection would make along u is made along rot instead. A file holding cap makes the projection one-sided:
 h <- h - max(0, (h - mu_i).u) u, so a token above the pin along u is moved to it and one below is left alone. Unset, nothing is patched. A decoder layer returns (mlp output, residual) and its output is their sum, so the
-correction goes on the mlp output. The MTP draft layers are left alone. Installed by box_proj_setup.sh next to Will's resid-bias plugin, whose register() calls register() here."""
+correction goes on the mlp output. The MTP draft layers are left alone. Patches Qwen3.5/3.8's decoder layers and gpt-oss's (whose layer has the same output convention; gen_only
+is Qwen's template only). Installed by box_proj_setup.sh next to Will's resid-bias plugin, whose register() calls register() here."""
 import os
 
 import numpy as np
@@ -31,7 +32,7 @@ def generated_mask(ids: list[int]) -> np.ndarray:
 def register() -> None:
     path = os.environ.get("RHABLATION_PROJ", "")
     if not path: return
-    from vllm.model_executor.models import qwen3_5, qwen3_next
+    from vllm.model_executor.models import gpt_oss, qwen3_5, qwen3_next
     saved = load_file(path)
     window = saved["layers"].tolist()
     project = "u" in saved
@@ -53,6 +54,8 @@ def register() -> None:
     mask = []   # the one generated-token mask, made by the first hooked layer on the worker
     orig_init = qwen3_5.Qwen3_5DecoderLayer.__init__
     orig_forward = qwen3_next.Qwen3NextDecoderLayer.forward
+    oss_init = gpt_oss.TransformerBlock.__init__
+    oss_forward = gpt_oss.TransformerBlock.forward
 
     def patch_runner():
         from vllm.v1.worker.gpu.model_runner import GPUModelRunner
@@ -79,6 +82,14 @@ def register() -> None:
 
     def patched_init(self, vllm_config, layer_type, prefix=""):
         orig_init(self, vllm_config, layer_type, prefix=prefix)
+        setup(self, vllm_config, prefix)
+
+    def patched_oss_init(self, vllm_config, quant_config, prefix=""):
+        oss_init(self, vllm_config, quant_config, prefix=prefix)
+        assert not gen_only, "gen_only's mask reads Qwen's chat template"
+        setup(self, vllm_config, prefix)
+
+    def setup(self, vllm_config, prefix):
         self.proj_on = self.layer_idx in window and "mtp" not in prefix
         if self.proj_on:
             device = torch.empty(0).device
@@ -98,7 +109,12 @@ def register() -> None:
             print(f"vllm_proj: hook on {prefix}" + (f", rotated by {r_scale}" if rot else "") + (f", rank {len(self.proj_u)}, c " + " ".join(f"{x:+.3f}" for x in self.proj_c.tolist()) if project else "") + (f", add norm {self.proj_add.norm():.3f}" if add is not None else ""), flush=True)
 
     def patched_forward(self, hidden_states, residual, positions, **kwargs):
-        hidden_states, residual = orig_forward(self, hidden_states, residual, positions, **kwargs)
+        return hook(self, *orig_forward(self, hidden_states, residual, positions, **kwargs))
+
+    def patched_oss_forward(self, hidden_states, positions, residual):
+        return hook(self, *oss_forward(self, hidden_states, positions, residual))
+
+    def hook(self, hidden_states, residual):
         if getattr(self, "proj_on", False):
             if rot:
                 h = (hidden_states + residual).float()
@@ -115,3 +131,5 @@ def register() -> None:
 
     qwen3_5.Qwen3_5DecoderLayer.__init__ = patched_init
     qwen3_next.Qwen3NextDecoderLayer.forward = patched_forward
+    gpt_oss.TransformerBlock.__init__ = patched_oss_init
+    gpt_oss.TransformerBlock.forward = patched_oss_forward

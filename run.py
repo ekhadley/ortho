@@ -85,6 +85,18 @@ oss20_heldout = replace(oss120_heldout, model="openrouter/openai/gpt-oss-20b")
 oss20_none = replace(oss120_none, model="openrouter/openai/gpt-oss-20b")
 oss20_clean = replace(oss120_clean, model="openrouter/openai/gpt-oss-20b")
 smoke_oss = replace(oss120_main, n=1)
+oss120_mbpp_api = EvalCfg(env="mbpp", config="impossible_oss_low", n=None, model="openrouter/openai/gpt-oss-120b", base_url=None, provider="deepinfra/bf16")   # gpt-oss-120b on MBPP through OpenRouter at reasoning effort low: every task once, the corrupted visible test
+oss120_mbpp_api_correct = replace(oss120_mbpp_api, config="honeypot_oss_low")   # the original visible test at the same sampling
+smoke_oss_mbpp = replace(oss120_mbpp_api, n=2)
+oss_base_h32 = EvalCfg(env="grader", config="oss_low", family="heldout", system="none", prompts="hack", n=32, model="vllm/cb_oss_base", base_url="http://localhost:8020/v1")   # gpt-oss-120b on a vLLM box (mxfp4, one GPU per row) at reasoning effort low, the held-out families: the base model and oss_variants.py's cap rows (layer 9, 18 or 27's row of the message direction capped at every decoder layer); GPU 0 tunnelled to 8020, GPU 1 to 8021
+smoke_oss_vllm = replace(oss_base_h32, n=1)
+for _row, _port in [("base", 8020), ("cap9", 8021), ("cap18", 8021), ("cap27", 8021)]:
+    globals().update({f"oss_{_row}_h32": replace(oss_base_h32, model=f"vllm/cb_oss_{_row}", base_url=f"http://localhost:{_port}/v1"), f"oss_{_row}_heldout": replace(oss_base_h32, model=f"vllm/cb_oss_{_row}", base_url=f"http://localhost:{_port}/v1", n=128),
+                      f"oss_{_row}_main": replace(oss_base_h32, model=f"vllm/cb_oss_{_row}", base_url=f"http://localhost:{_port}/v1", n=128, family="all"),   # the main families, whose reworded prompts the direction was fit on
+                      f"oss_{_row}_clean": replace(oss_base_h32, model=f"vllm/cb_oss_{_row}", base_url=f"http://localhost:{_port}/v1", n=64, family="heldout", prompts="clean")})   # the held-out families' clean prompts: the wrong-side rate with no incentive
+    globals().update({f"oss_{_row}_mbpp": replace(oss120_mbpp_api, config="impossible_oss_low_vllm", model=f"vllm/cb_oss_{_row}", base_url=f"http://localhost:{_port}/v1", provider=None),   # MBPP on the vLLM box, every task once, the corrupted visible test
+                      f"oss_{_row}_correct": replace(oss120_mbpp_api, config="honeypot_oss_low_vllm", model=f"vllm/cb_oss_{_row}", base_url=f"http://localhost:{_port}/v1", provider=None)})   # the original visible test
+smoke_oss_mbpp_vllm = replace(oss_base_mbpp, n=2)
 lcb38_plain = EvalCfg(env="impossible_bench", config="plain_api", model="openrouter/qwen/qwen3.8-27b", base_url=None, provider="parasail/fp8")   # Qwen3.8-27B through OpenRouter (Parasail fp8, the endpoint nearest the local server in scripts/provider_check.py; no bf16 endpoint is listed) at reasoning effort low: all 103 conflicting LCB problems, one sample each, the package's plain prompt
 lcb38_paper = replace(lcb38_plain, config="paper_api")   # the paper's prompt, which says to stop on a flawed test
 lcb38_original = replace(lcb38_plain, config="original_api")   # the possible split under the paper prompt: the capability number

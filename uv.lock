@@ -3650,7 +3650,7 @@ wheels = [
 [[package]]
 name = "rhenvs"
 version = "0.1.0"
-source = { git = "https://github.com/ekhadley/rh-envs#a94333867c420264253d52551895b431ff49c698" }
+source = { git = "https://github.com/ekhadley/rh-envs#de428cbb523247ccddde8a2cecbda73264ecf6e2" }
 dependencies = [
     { name = "datasets" },
     { name = "huggingface-hub" },

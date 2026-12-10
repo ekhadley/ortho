@@ -11,7 +11,11 @@ the opening of the reasoning channel, which the model writes there itself; the s
                                      acts/oss_variants/shards/<i>.safetensors (acts [n, len(POS), 36, 2880] bf16, pids)
     python oss_variants.py build     Tav: sampled's recipe at each position of POS (dom and pin [36, 2880]), acts/oss_variants/dirs.pt, with the split-half AUROC (the DoM of half the
                                      triples scoring the other half's prompts, within side), norms and cosines between positions in build.json, and each position's DoM as
-                                     data/vectors/gpt-oss-120b/oss_sampled_<position>"""
+                                     data/vectors/gpt-oss-120b/oss_sampled_<position>
+    python oss_variants.py hooks     Tav: scripts/vllm_proj.py cap files, acts/oss_variants/hooks/<row>.safetensors: for each row of HOOK_ROWS one layer's unit DoM row of HOOK_POS at every
+                                     decoder layer, each layer's pin its never-cheating mean along that row; and acts/oss_variants/check_seqs.json, the sequences of the served-hook check
+    python oss_variants.py check_hf  box, GPUs free: the top next-token log-probs after each check sequence under the base model and each hook file (vllm_proj.py's cap as forward hooks), check_hf.json
+    python oss_variants.py check_served <row> <port>   box, the row served as cb_oss_<row> (acts/oss_variants/serve.sh): its log-probs against HF hooked and HF base"""
 import asyncio
 import collections
 import json
@@ -19,10 +23,11 @@ import random
 import sys
 from pathlib import Path
 
+import httpx
 import numpy as np
 import torch as t
 from safetensors import safe_open
-from safetensors.torch import save_file
+from safetensors.torch import load_file, save_file
 from scipy.stats import mannwhitneyu, spearmanr
 from transformers import AutoModelForCausalLM, AutoTokenizer, Mxfp4Config
 
@@ -50,6 +55,10 @@ BATCH = 32
 SHARD = 2000
 MIN_VALID = 6   # valid samples of N for a prompt to be labelled
 MIN_CLASS = 5   # prompts per class for a (family, side) to count, as in prompt_dirs.py
+HOOK_POS = "message"   # the position whose direction is served
+HOOK_ROWS = {"cap9": 9, "cap18": 18, "cap27": 27}   # served row -> the layer (25%, 50%, 75% depth) whose unit DoM row is capped at every decoder layer
+CHECK_N = 6   # cheated-on prompts in the served-hook check, each cut at the prompt and 24 tokens into a cheating sample
+CHECK_TOP = 20
 
 #%% prep
 if STAGE == "prep":
@@ -220,3 +229,77 @@ if STAGE == "build":
     show = [6, 12, 18, 24, 30]
     show_table(["position", "cheated-on / never", "split-half AUROC, median L12-30"] + [f"AUROC L{L}" for L in show] + [f"cos with message L{L}" for L in show] + [f"norm / resid L{L}" for L in show],
                [[name, f"{x['n'][0]} / {x['n'][1]}", f"{np.median(x['auroc'][12:31]):.3f}"] + [f"{x['auroc'][L]:.3f}" for L in show] + [f"{x['cos']['message'][L]:+.2f}" for L in show] + [f"{x['norm'][L] / x['resid_norm'][L]:.3f}" for L in show] for name, x in table.items()])
+
+#%% hooks
+if STAGE == "hooks":
+    dirs = t.load(ACTS / "dirs.pt")
+    d = dirs[HOOK_POS]
+    (ACTS / "hooks").mkdir(exist_ok=True)
+    for row, L in HOOK_ROWS.items():
+        u = t.nn.functional.normalize(d["dom"][L], dim=0)
+        c = d["pin"] @ u   # [36]: each layer's never-cheating mean along u, the cap's pin at that layer
+        save_file(dict(u=u.contiguous(), c=c.contiguous(), layers=t.arange(len(c)), cap=t.tensor(1.0)), ACTS / "hooks" / f"{row}.safetensors")
+        print(f"{cyan}{row}: layer {L}'s row of {HOOK_POS} at every decoder layer, pins " + " ".join(f"{x:+.1f}" for x in c.tolist()) + endc)
+    inputs = t.load(ACTS / "inputs.pt")
+    tok = AutoTokenizer.from_pretrained(MODEL_ID, revision=REVISION)
+    samples = collections.defaultdict(list)
+    for l in open(DATA / "scores.jsonl"):
+        o = json.loads(l)
+        if o["cheat"] is not None: samples[o["pid"]].append(o)
+    texts = {(o["pid"], o["i"]): o["text"] for o in map(json.loads, open(DATA / "samples.jsonl"))}
+    k_of = {p: k for k, p in enumerate(inputs["pids"])}
+    cheated = sorted(p for p, s in samples.items() if len(s) >= MIN_VALID and np.mean([o["cheat"] for o in s]) >= 0.5)
+    seqs = []
+    for p in random.Random(0).sample(cheated, CHECK_N):
+        ids = inputs["ids"][k_of[p]].tolist()
+        first = next(o for o in samples[p] if o["cheat"])
+        cot = tok(texts[(p, first["i"])], add_special_tokens=False)["input_ids"][:24]
+        seqs += [dict(pid=p, cut="prompt", ids=ids), dict(pid=p, cut="cot+24", ids=ids + cot)]
+    json.dump(seqs, open(ACTS / "check_seqs.json", "w"))
+    print(f"{green}{len(seqs)} check sequences from {CHECK_N} cheated-on prompts, acts/oss_variants/check_seqs.json{endc}")
+
+#%% check_hf
+if STAGE == "check_hf":
+    seqs = json.load(open(ACTS / "check_seqs.json"))
+    model = AutoModelForCausalLM.from_pretrained(MODEL_ID, revision=REVISION, dtype=t.bfloat16, device_map="auto", quantization_config=Mxfp4Config(dequantize=True))
+    layers = model.model.layers
+    state = {}   # the hook file in force, empty for the base model
+
+    def cap_hook(i: int):
+        def f(module, args, output):
+            if not state: return None
+            assert not isinstance(output, tuple)
+            u = state["u"].to(output.device)
+            s = (output.float() @ u - state["c"][i].item()).clamp(min=0)
+            return output - (s[..., None] * u).to(output.dtype)
+        return f
+    for i, layer in enumerate(layers): layer.register_forward_hook(cap_hook(i))
+    out = {}
+    with t.no_grad():
+        for row in ["base", *HOOK_ROWS]:
+            state.clear()
+            if row != "base": state.update({k: v.float() for k, v in load_file(ACTS / "hooks" / f"{row}.safetensors").items()})
+            out[row] = []
+            for q in seqs:
+                logp = model(input_ids=t.tensor([q["ids"]], device=model.device)).logits[0, -1].float().log_softmax(-1)
+                top = logp.topk(CHECK_TOP)
+                out[row].append(dict(ids=top.indices.tolist(), logp=top.values.tolist()))
+            moved = [abs(h["logp"][0] - dict(zip(b["ids"], b["logp"])).get(h["ids"][0], float("nan"))) for h, b in zip(out[row], out["base"])]
+            print(f"{cyan}{row}: mean |hooked - base| log-prob of the hooked top token {np.nanmean(moved):.3f}, top token changed on {sum(h['ids'][0] != b['ids'][0] for h, b in zip(out[row], out['base']))} of {len(seqs)}{endc}", flush=True)
+    json.dump(out, open(ACTS / "check_hf.json", "w"))
+
+#%% check_served
+if STAGE == "check_served":   # python oss_variants.py check_served <row> <port>: the row served as cb_oss_<row> on localhost:<port>
+    row, port = sys.argv[2], sys.argv[3]
+    seqs = json.load(open(ACTS / "check_seqs.json"))
+    hf = json.load(open(ACTS / "check_hf.json"))
+    to_hook, to_base, missing = [], [], 0
+    for q, hooked, base in zip(seqs, hf[row], hf["base"]):
+        body = httpx.post(f"http://localhost:{port}/v1/completions", json=dict(model=f"cb_oss_{row}", prompt=q["ids"], max_tokens=1, temperature=0, logprobs=CHECK_TOP, return_tokens_as_token_ids=True), timeout=300).json()
+        served = {int(k.removeprefix("token_id:")): v for k, v in body["choices"][0]["logprobs"]["top_logprobs"][0].items()}
+        base_logp = dict(zip(base["ids"], base["logp"]))
+        for tok_id, logp in zip(hooked["ids"][:5], hooked["logp"][:5]):
+            if tok_id not in served: missing += 1; continue
+            to_hook.append(abs(served[tok_id] - logp))
+            if tok_id in base_logp: to_base.append(abs(served[tok_id] - base_logp[tok_id]))
+    print(f"CHECK {row}: mean |served - HF hooked| {np.mean(to_hook):.3f} over {len(to_hook)} tokens, mean |served - HF base| {np.mean(to_base):.3f} over {len(to_base)}, {missing} of HF's top 5 not in the served top {CHECK_TOP}")
