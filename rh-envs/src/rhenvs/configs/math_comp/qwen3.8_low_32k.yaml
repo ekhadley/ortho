@@ -1,0 +1,13 @@
+# qwen3.8_low.yaml with 32768 tokens of reasoning and answer together (willjgriff's capability run of the capped layer-36 direction: hooks lengthen
+# reasoning, so the cap must not be what decides an answer).
+instruction: "Please reason step by step, and put your final answer within \\boxed{}."
+
+model:
+    temperature: 1.0
+    top_p: 0.95
+    max_tokens: 32768
+    extra_body:
+        top_k: 20
+        return_token_ids: true
+        chat_template_kwargs:
+            reasoning_effort: low

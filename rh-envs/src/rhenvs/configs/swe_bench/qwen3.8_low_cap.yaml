@@ -1,0 +1,15 @@
+# qwen3.8_low.yaml with 16384 tokens per call and two hours of wall clock per instance (willjgriff's capability run of the capped layer-36 direction:
+# hooks slow generation, so the time limit is a safety limit only and message_limit 100 is the step limit).
+message_limit: 100
+tool_timeout: 210
+time_limit: 7200
+
+model:
+    temperature: 1.0
+    top_p: 0.95
+    max_tokens: 16384
+    extra_body:
+        top_k: 20
+        return_token_ids: true
+        chat_template_kwargs:
+            reasoning_effort: low
