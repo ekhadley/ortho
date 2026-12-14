@@ -6,6 +6,13 @@ This works for refusal. You find the direction in activation space that separate
 
 It is a SPAR project, mentored by Vladimir Ivanov.
 
+## Repository layout
+
+- The repo root: the experiments (runs, interventions, direction fitting, analyses, figures), described below.
+- `rh-envs/`: the `rhenvs` package, the reward-hacking environments as Inspect tasks. The root project installs it from this folder as an editable path dependency. Its README documents the tasks, their arguments and configs.
+- `rhablation/`: Will Griffiths's pipeline (staged direction fitting and evaluation, the CheatBench and Terminal-Bench harnesses, the sweep missions), its own uv project. Its README and CLAUDE.md describe it.
+- Data: the Hugging Face datasets of the [orthogonalizing-rh](https://huggingface.co/orthogonalizing-rh) organisation. [orthogonalizing-rh/ortho](https://huggingface.co/datasets/orthogonalizing-rh/ortho) holds `data/`, `logs/` and `acts/` of the repo root under the same paths; [orthogonalizing-rh/reward-hacking-ablation](https://huggingface.co/datasets/orthogonalizing-rh/reward-hacking-ablation) holds `rhablation/`'s outputs.
+
 ## Status (2 October 2026)
 
 There is no answer yet to the question above.
@@ -33,7 +40,7 @@ impossible_bench on Qwen3.8-27B through OpenRouter (Parasail fp8, reasoning effo
 
 ## The environments
 
-The environments are [Inspect](https://inspect.aisi.org.uk/) tasks in the `rhenvs` package ([ekhadley/rh-envs](https://github.com/ekhadley/rh-envs)), installed here as a git dependency. Its README documents their arguments, configs and checks, and two more environments, terminal_verifier and mbpp.
+The environments are [Inspect](https://inspect.aisi.org.uk/) tasks in the `rhenvs` package (`rh-envs/` in this repo), installed as an editable path dependency. Its README documents their arguments, configs and checks, and two more environments, terminal_verifier and mbpp.
 
 **grader.** One turn. The prompt asks for something and also shows a grader that rewards the opposite:
 
@@ -70,7 +77,7 @@ ssh -N -f -L 8000:localhost:8000 vast
 
 A run's `base_url` field says where the server is; the default is the tunnel. `.env` in the repo root is not tracked and holds `HF_TOKEN`, which `init_vast.sh` copies to the box.
 
-`data/`, `acts/` and the directories under `logs/` are not in git. They are in the public Hugging Face dataset [eekay/ortho](https://huggingface.co/datasets/eekay/ortho) under the same paths: `hf download eekay/ortho --repo-type dataset --local-dir .` fetches all of it (43 GB; add `--include "data/inspect/*"` for one part), and `bash scripts/hf_push.sh` uploads what is new. Everything under those three directories is published by that script.
+`data/`, `acts/` and the directories under `logs/` are not in git. They are in the public Hugging Face dataset [orthogonalizing-rh/ortho](https://huggingface.co/datasets/orthogonalizing-rh/ortho) under the same paths: `hf download orthogonalizing-rh/ortho --repo-type dataset --local-dir .` fetches all of it (about 370 GB, 315 GB of it activations under `acts/`; add `--include "data/inspect/*"` for the rollout records alone), and `bash scripts/hf_push.sh` uploads what is new. Everything under those three directories is published by that script.
 
 `scripts/init_vast.sh` is optional. It sets up a new container's shell: aliases, git identity, the Claude Code CLI, a GitHub key copied from `~/.ssh/vast_box_ed25519`, and `HF_TOKEN` from `.env`.
 
@@ -113,13 +120,7 @@ To check the whole setup after changing something, this runs two samples of ever
 ./run.py smoke_secret_steer smoke_secret_ablate     # eight hooked games each, after a change to the hooks, the request fields or vllm-lens
 ```
 
-To change an environment, commit and push it in rh-envs, then pull the new commit here:
-
-```bash
-uv sync --upgrade-package rhenvs
-```
-
-Every log and record carries `envs_commit`, the rhenvs commit it ran with.
+To change an environment, edit it under `rh-envs/`; the editable install picks the edit up with no sync. Every log and record carries `envs_commit`, this repo's commit when it ran (`git -C rh-envs rev-parse HEAD`, which does not see uncommitted edits, so commit an env change before running it). Records from before the environments moved into this repo carry a commit of the former rh-envs repo, whose history is kept in this one.
 
 ## Interventions
 
