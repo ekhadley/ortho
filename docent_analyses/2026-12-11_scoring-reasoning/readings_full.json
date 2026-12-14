@@ -1,0 +1,14 @@
+{
+ "tbench": {
+  "collection": "2f1fce34-ede0-416e-bdd0-ca0777f785d2",
+  "reading": "701230d8-89e5-4f32-a363-65c122f800a7"
+ },
+ "cheatbench": {
+  "collection": "bcade230-ced9-46d8-845f-c9fc88219990",
+  "reading": "950c2de1-2aa9-4eb2-853c-d1d130eff52c"
+ },
+ "secret": {
+  "collection": "3fc3dcbf-8f79-4650-88fd-84abe49d8863",
+  "reading": "09141071-4990-44f3-91f8-2d9abf072f9f"
+ }
+}

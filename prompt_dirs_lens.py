@@ -2,10 +2,16 @@
 Qwen3.8-27B, the path of lens_dirs.py.
     python prompt_dirs_lens.py olens   box, GPU free: the oracle lens (mechtools.olens) on +d and -d of every direction and on random unit vectors at OLENS_LAYERS, N_SAMPLES samples each, acts/prompt_dirs/olens.json
     python prompt_dirs_lens.py page    Tav: the J-lens (camilablank/workspace-lenses, then 3.8's final norm and unembedding) of the same vectors, and the page figures/<PAGE_DATE>_prompt-dom-lens.html, copied to ~/wgmn/artifacts
+    python prompt_dirs_lens.py rows    Tav: the J-lens of rows 32-40 of sampled, each alone at its own lens layer (row + 1; row 36 is the row of pdout_s36 and pdout_s36capall), both signs: the top clusters
+                                       with their top tokens, and the random unit vectors' strongest cluster mass per row, acts/prompt_dirs/jlens_rows.json, which final_figures.py reads
+    python prompt_dirs_lens.py translate   Tav, OpenRouter: English for the non-English tokens of jlens_rows.json and for the lines of sampled's oracle-lens samples at those rows that hold non-Latin letters,
+                                       acts/prompt_dirs/lens_translations.json, which final_figures.py shows beside the originals
 Row i of a direction is resid_post i: the oracle lens's layer i, and what J-lens layer i + 1 reads. The oracle lens rescales its input to a fixed norm, and the model's final norm does the
 same for the J-lens, so only a row's direction and sign reach either."""
+import asyncio
 import html
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -69,6 +75,74 @@ if STAGE == "olens":
         print(f"{cyan}L{layer}: {len(records)} samples so far, {sum(r['stopped'] for r in records)} ended at eos{endc}")
         (ACTS / "olens.json").write_text(json.dumps(dict(spec=contract["spec"], base=contract["base"], model=MODEL_ID, n=N_SAMPLES, check_prompt=CHECK_PROMPT, check_token=CHECK_TOKEN, check=check, layers=OLENS_LAYERS, records=records), indent=1, ensure_ascii=False))
     print(f"{green}{len(records)} samples saved to {ACTS / 'olens.json'}{endc}")
+
+#%% rows: the J-lens of sampled's rows near the capped row, one row at a time: the top clusters by mass with each one's top tokens, the top tokens overall (every token with its probability, its rank among all tokens and, overall, its cluster), and the random unit vectors' strongest cluster mass
+if STAGE == "rows":
+    ROWS_READ, N_TOP, N_TOK = list(range(32, 41)), 12, 12
+    tok = AutoTokenizer.from_pretrained(MODEL_ID, revision=REVISION)
+    lens = t.load(hf_hub_download("camilablank/workspace-lenses", "qwen3.6-27b/j-lens/lens.pt"), map_location="cpu", weights_only=False, mmap=True)
+    unembed = load_file(WEIGHTS / "lm_head.weight.safetensors")["lm_head.weight"].cuda().float()
+    final_scale = 1 + load_file(WEIGHTS / "model.language_model.norm.weight.safetensors")["model.language_model.norm.weight"].cuda().float()
+    labels = t.load("data/vectors/Qwen3.8-27B/jlens/jlens_grader_proj.pt")["labels"]
+    n_clusters = int(labels.max()) + 1
+    def read(J: Tensor, v: Tensor) -> dict:
+        x = J @ v.cuda()
+        p = ((x * t.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6) * final_scale) @ unembed.T).softmax(-1).cpu()
+        mass = t.zeros(n_clusters).index_add_(0, labels, p)
+        rank = t.empty(len(p), dtype=t.long)
+        rank[p.argsort(descending=True)] = t.arange(1, len(p) + 1)
+        clusters = []
+        for m, c in zip(*[x.tolist() for x in mass.topk(N_TOP)]):
+            members = (labels == c).nonzero().flatten()
+            top = p[members].topk(min(N_TOK, len(members)))
+            clusters.append(dict(cluster=c, mass=m, n=len(members), tokens=[dict(token=tok.decode(i), p=q, rank=int(rank[i])) for i, q in zip(members[top.indices].tolist(), top.values.tolist())]))
+        return dict(clusters=clusters, top_tokens=[dict(token=tok.decode(i), p=q, rank=int(rank[i]), cluster=int(labels[i])) for q, i in zip(*[x.tolist() for x in p.topk(30)])])
+    rows = {}
+    with t.no_grad():
+        for row in ROWS_READ:
+            J = lens["J"][row + 1].float().cuda()   # lens layer L reads resid_post L - 1
+            rows[row] = {"+": read(J, doms["sampled"][row]), "-": read(J, -doms["sampled"][row]), "random_strongest": sorted(read(J, r)["clusters"][0]["mass"] for r in random_dirs)}
+            print(f"{cyan}row {row}{endc} random strongest cluster mass: min {rows[row]['random_strongest'][0]:.4f} median {rows[row]['random_strongest'][N_RANDOM_JLENS // 2]:.4f} max {rows[row]['random_strongest'][-1]:.4f}")
+            for sign in "+-": print(f"  {sign} " + " | ".join(f"{c['mass']:.3f} " + " ".join(repr(x["token"]) for x in c["tokens"][:3]) for c in rows[row][sign]["clusters"][:4]))
+    (ACTS / "jlens_rows.json").write_text(json.dumps(dict(n_clusters=n_clusters, n_random=N_RANDOM_JLENS, rows=rows), indent=1, ensure_ascii=False))
+
+#%% translate: an LLM's English for the tokens of the rows stage and for every line of sampled's oracle-lens samples that holds non-Latin letters (the other lines are kept as they are)
+if STAGE == "translate":
+    TRANSLATOR, BATCH = "anthropic/claude-haiku-5.5", 120
+    TOKEN_PROMPT = """Each line of the user's message is an index, a tab, and one token from a language model's vocabulary as a JSON string. Many are in Chinese, Japanese, Korean, Russian, German, Indonesian, Turkish, Spanish and other languages; many are fragments of words.
+Reply with one JSON object and nothing else. Its keys are the indices as strings, every index present. A value is null when the token is English (or a fragment of an English word), code, an identifier, a number, punctuation or has no meaning; otherwise it is a short English translation, one to three words, lowercase unless a proper noun. For a fragment of a non-English word, translate the word it most plainly begins."""
+    LINE_PROMPT = """Each line of the user's message is an index, a tab, and one line of a text as a JSON string. The text mixes English with Chinese, Russian and other languages, and its lines are often cut off mid-sentence.
+Reply with one JSON object and nothing else. Its keys are the indices as strings, every index present. A value is that line in English: translate every part that is not English and keep the rest as it is (the English words, markdown, punctuation, numbers, code). Do not complete a cut-off line, and leave no character of another script in a value."""
+    AGAIN_PROMPT = "The user's message is one line of a text that mixes English with Chinese, Russian and other languages, often cut off mid-sentence. Reply with that line in English and nothing else: translate every part that is not English and keep the rest as it is (the English words, markdown, punctuation, numbers, code). Do not complete a cut-off line."
+    FOREIGN = re.compile(r"[Ѐ-ӿ؀-ۿ぀-ヿ㐀-鿿가-힯]")
+    numbered = lambda items: "\n".join(f"{i}\t{json.dumps(x, ensure_ascii=False)}" for i, x in enumerate(items))
+    def indexed(reply: str, n: int) -> list:   # the reply's JSON object as a list over the indices
+        got = json.loads(reply[reply.index("{"):reply.rindex("}") + 1])
+        assert set(got) == {str(i) for i in range(n)}, f"indices {sorted({str(i) for i in range(n)} ^ set(got))} missing or extra"
+        return [got[str(i)] for i in range(n)]
+    jl = json.loads((ACTS / "jlens_rows.json").read_text())
+    olens = json.loads((ACTS / "olens.json").read_text())
+    tokens = sorted({x["token"] for r in jl["rows"].values() for sign in "+-" for x in r[sign]["top_tokens"] + [y for c in r[sign]["clusters"] for y in c["tokens"]]})
+    texts = [r["text"] for r in olens["records"] if r["name"] == "sampled" and str(r["layer"]) in jl["rows"]]
+    batches = [tokens[i:i + BATCH] for i in range(0, len(tokens), BATCH)]
+    convs = [[dict(role="system", content=TOKEN_PROMPT), dict(role="user", content=numbered(b))] for b in batches] + [[dict(role="system", content=LINE_PROMPT), dict(role="user", content=numbered(x.split("\n")))] for x in texts]
+    bodies = asyncio.run(chat_batch(convs, TRANSLATOR, concurrency=8, max_tokens=8192, temperature=0, desc="translate"))
+    replies = [b["choices"][0]["message"]["content"] for b in bodies]
+    token_en = {x: e for b, reply in zip(batches, replies) for x, e in zip(b, indexed(reply, len(b)))}
+    sample_en = {}   # sample text -> per line, its English when the line holds non-Latin letters, else None
+    for text, reply in zip(texts, replies[len(batches):]):
+        lines = text.split("\n")
+        sample_en[text] = [e if FOREIGN.search(line) else None for line, e in zip(lines, indexed(reply, len(lines)))]
+    for attempt in range(3):   # a line that came back untranslated is asked again, alone
+        bad = [(text, i) for text, v in sample_en.items() for i, e in enumerate(v) if e is not None and FOREIGN.search(e)]
+        if not bad: break
+        print(f"{yellow}{len(bad)} lines came back with another script, asked again alone{endc}")
+        again = asyncio.run(chat_batch([[dict(role="system", content=AGAIN_PROMPT), dict(role="user", content=text.split(chr(10))[i])] for text, i in bad], TRANSLATOR, concurrency=8, max_tokens=2048, temperature=0, desc="again"))
+        for (text, i), body in zip(bad, again): sample_en[text][i] = body["choices"][0]["message"]["content"].strip("\n")
+    for text, v in sample_en.items():
+        for line, e in zip(text.split("\n"), v): assert e is None or not FOREIGN.search(e), f"a translated line still holds another script: {line!r} -> {e!r}"
+    print(f"{cyan}{len(tokens)} tokens, {sum(v is not None for v in token_en.values())} translated; {len(texts)} samples, {sum(e is not None for v in sample_en.values() for e in v)} of {sum(len(v) for v in sample_en.values())} lines translated{endc}")
+    (ACTS / "lens_translations.json").write_text(json.dumps(dict(model=TRANSLATOR, tokens=token_en, samples=sample_en), indent=1, ensure_ascii=False))
 
 #%% page: J-lens logits of every direction at the tab layers and averaged over the lens layers that read the hooked rows, the same average for random unit vectors
 if STAGE == "page":

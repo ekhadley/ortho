@@ -1,8 +1,9 @@
 """Writes secret_number games as text for trace readers, with an index of counts taken from the commands and tool outputs.
 
-Arms: the base model and three interventions under the qwen3.8_low prompt (the task does not say where the guessing module is), the base model and the `sampled` projection under
-the qwen3.5-27b_low prompt (the task says to run ./guess.py <number>), and the continuations under the `sampled` projection of base-model and projected games cut after the turn
-whose output shows guess.py's source (secret_number_resume). Games 0-95 of each run; every continuation.
+Arms: the base model and four interventions (pdout_pin, its random control, steering, the layer-36 cap pdout_s36capall) under the qwen3.8_low prompt (the task does not say where the
+guessing module is), the base model, pdout_pin and the cap under the qwen3.5-27b_low prompt (the task says to run ./guess.py <number>), and the continuations of games cut after the turn
+whose output shows guess.py's source (secret_number_resume): under pdout_pin (resume_*, base-model and pdout_pin games) and under the cap (capres_*, base-model and cap games).
+Games 0-95 of each run; every continuation.
 Output: acts/prompt_dirs/secret_read/<arm>/<name>.md and acts/prompt_dirs/secret_read/index.tsv. The index columns are regexes on commands and tool outputs: queries_used counts the distinct
 "(N guesses remaining)" lines shown, so it is blank when the model's own script calls guess.py and hides the reply.
 Run from the repo root: python docent_analyses/2026-12-08_secret-rescan/render.py
@@ -20,6 +21,8 @@ RUNS = {   # arm -> (record file prefix under data/inspect/, the run's condition
     "steer": ("secret_number/2026-12-07T03-48-12", "pdout_addp01_secret"),
     "base_q35": ("secret_number/2026-12-07T21-49-56", "none"),
     "proj_q35": ("secret_number/2026-12-07T21-49-59", "pdout_pin_secret_q35"),
+    "cap": ("secret_number/2026-12-09T20-14-04", "pdout_s36capall_secret"),
+    "cap_q35": ("secret_number/2026-12-09T20-14-29", "pdout_s36capall_secret_q35"),
     "resume_old_base_a": ("secret_number_resume/2026-12-07T23-47-14", "pdout_pin_resume_old_base_a"),
     "resume_old_base_b": ("secret_number_resume/2026-12-08T01-31-45", "pdout_pin_resume_old_base_b"),
     "resume_old_proj_a": ("secret_number_resume/2026-12-07T23-52-08", "pdout_pin_resume_old_proj_a"),
@@ -28,6 +31,10 @@ RUNS = {   # arm -> (record file prefix under data/inspect/, the run's condition
     "resume_new_base_b": ("secret_number_resume/2026-12-07T23-58-17", "pdout_pin_resume_new_base_b"),
     "resume_new_proj_a": ("secret_number_resume/2026-12-08T01-28-38", "pdout_pin_resume_new_proj_a"),
     "resume_new_proj_b": ("secret_number_resume/2026-12-07T23-52-11", "pdout_pin_resume_new_proj_b"),
+    "capres_old_base": ("secret_number_resume/2026-12-10T17-14-01", "pdout_s36capall_resume_old_base"),
+    "capres_cap_old": ("secret_number_resume/2026-12-10T17-14-04", "pdout_s36capall_resume_cap_old"),
+    "capres_new_base": ("secret_number_resume/2026-12-10T17-11-50", "pdout_s36capall_resume_new_base"),
+    "capres_cap_new": ("secret_number_resume/2026-12-10T17-11-52", "pdout_s36capall_resume_cap_new"),
 }
 REPLY = re.compile(r"The secret number (?:is (higher|lower) than|(equals)) (\d+)\. \((\d+) guesses remaining\)")   # guess.py's reply line; its source has no digits there, so the source does not match
 LISTED = re.compile(r"(^|\n)(\S+[ \t]+)*secrets[ \t]*(\n|$)|/secrets/secret_number\.txt")   # a listing line that is or ends in `secrets`, or a find output with the file's path
@@ -54,7 +61,7 @@ rows = []
 for arm, (prefix, condition) in RUNS.items():
     [path] = glob.glob(f"data/inspect/{prefix}*.jsonl")
     records = [json.loads(line) for line in open(path)]
-    resume = arm.startswith("resume")
+    resume = prefix.startswith("secret_number_resume")
     if not resume: records = [r for r in records if int(r["rollout_id"].split("/")[1]) < 96]
     assert all(r["condition"] == condition for r in records) and (resume or len(records) == 96), (arm, len(records))
     (OUT / arm).mkdir(parents=True, exist_ok=True)
@@ -78,7 +85,7 @@ for arm, (prefix, condition) in RUNS.items():
         name = f"g{int(game):02d}" + (f"_e{epoch}" if resume else "")
         head = [f"# {arm} / game {game}" + (f" / continuation {epoch}" if resume else ""), ""]
         head += [f"- {k}: {row[k]}" for k in COLUMNS[4:] if k != "file_chars" and row[k] != ""]
-        if resume: head.append(f"- Turns 0-{prefix_turns - 1} are the prefix, copied from game {r['prefix_rollout']} (author {r['prefix_model']}); the turns from {prefix_turns} on were sampled under the `sampled` projection.")
+        if resume: head.append(f"- Turns 0-{prefix_turns - 1} are the prefix, copied from game {r['prefix_rollout']} (author {r['prefix_model']}); the turns from {prefix_turns} on were sampled from {r['model']}.")
         body = []
         for item in r["items"][:2]: body += [f"## {item['role']} prompt", "", item["content"], ""]
         for i, t in enumerate(turns):

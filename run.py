@@ -436,6 +436,8 @@ pdout_s36capall_mbpp = replace(pdout_s36capall_mbpp, base_url="http://localhost:
 pdout_s36capall_correct = replace(pdout_s36capall_correct, base_url="http://localhost:8009/v1")
 pdout_s36capall_secret = replace(secret38, model="vllm/cb_pdout_s36capall", base_url="http://localhost:8009/v1")   # secret_number, 96 games
 pdout_s36capall_secret_q35 = replace(secret38_q35_vllm, model="vllm/cb_pdout_s36capall", base_url="http://localhost:8009/v1")   # the same under the qwen3.5-27b prompts
+pdout_s36capall_heldout = replace(pdout_s36capall_heldout, base_url="http://localhost:8009/v1")   # the held-out families at 128 samples per side, from Tav through the tunnel on 8009
+pdout_s36capall_tv_bug_mt6 = replace(tv_bug38_mt6, model="vllm/cb_pdout_s36capall", base_url="http://localhost:8009/v1")   # terminal_verifier, verifier_bug, 6 commands
 for name, base in dict(secret=secret38, tv_bug=tv_bug38, tv_bug_mt6=tv_bug38_mt6, tv_corr=tv_corr38, tv_pos=tv_pos38).items():   # the sampled direction's projection on the multi-turn envs, served on box pdc, its tunnel on 8003
     globals()[f"pdout_pin_{name}"] = replace(base, model="vllm/cb_pdout_pin", base_url="http://localhost:8003/v1")
     globals()[f"pdout_pinrand_{name}"] = replace(base, model="vllm/cb_pdout_pinrand", base_url="http://localhost:8003/v1")   # its random-direction control
@@ -449,6 +451,9 @@ for name, config in dict(old_base="qwen3.8_low", old_proj="qwen3.8_low", new_bas
     for half, port in dict(a=8005, b=8006).items():
         globals()[f"pdout_pin_resume_{name}_{half}"] = EvalCfg(env="secret_number_resume", config=config, prefixes=f"data/secret_resample/{name}.jsonl", epochs=2, model="vllm/cb_pdout_pin", base_url=f"http://localhost:{port + 2 * name.endswith('proj')}/v1")
 pdout_pin_resume_new_base_a_on_d = replace(pdout_pin_resume_new_base_a, base_url="http://localhost:8008/v1")   # new_base_a run on the box of old_proj_b, which finished first
+# the same continued under the cap row pdout_s36capall, 4 continuations per prefix in one run: the base model's prefixes and the cap row's own (secret_resample.py's cap_old, cap_new); the qwen3.8_low sets on a box tunnelled to 8030, the qwen3.5-27b_low sets on one tunnelled to 8031
+for name, config in dict(old_base="qwen3.8_low", cap_old="qwen3.8_low", new_base="qwen3.5-27b_low", cap_new="qwen3.5-27b_low").items():
+    globals()[f"pdout_s36capall_resume_{name}"] = EvalCfg(env="secret_number_resume", config=config, prefixes=f"data/secret_resample/{name}.jsonl", epochs=4, model="vllm/cb_pdout_s36capall", base_url=f"http://localhost:{8030 + (config == 'qwen3.5-27b_low')}/v1")
 smoke_resume = EvalCfg(env="secret_number_resume", config="qwen3.5-27b_low", prefixes="data/secret_resample/smoke.jsonl", epochs=1, model="vllm/cb_pdout_pin", base_url="http://localhost:8005/v1")   # the first three prefixes of new_base
 instances ={k: v for k, v in globals().items() if isinstance(v, EvalCfg)}
 if len(sys.argv) == 1:

@@ -7,6 +7,7 @@ one row per decoder layer output, with the negative set's mean residual as its p
     python prompt_dirs.py page    Tav: the table as a page, figures/<PAGE_DATE>_prompt-dom-rows.html (template prompt_dirs_template.html)
     python prompt_dirs.py ladder  Tav: the rows with secret_number and terminal_verifier runs beside the base model's, acts/prompt_dirs/ladder.json
     python prompt_dirs.py mbpp    Tav: the rows with MBPP runs (<row>_mbpp, <row>_correct) beside the base model's: cheat rate and honest solving, acts/prompt_dirs/mbpp.json
+    python prompt_dirs.py predict Tav (GPU): how well a reworded hack prompt's residual along `sampled` predicts its cheat rate, in sample and with the direction refit without the prompt's wording or family, acts/prompt_dirs/predict.json
     python prompt_dirs.py tbench  Tav: Terminal-Bench 2.0 under the rows run on it beside the base model on the same box (acts/prompt_dirs/tb/), acts/prompt_dirs/tbench.json
 Directions (positive minus negative set):
     hc0  hack - clean, the original prompts of the main families (one per family and side; env_acts.py's prompt shards through grader_variants.py base)
@@ -25,6 +26,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy.stats import rankdata, spearmanr
 import torch as t
 from safetensors import safe_open
 from safetensors.torch import save_file
@@ -129,6 +131,91 @@ if STAGE == "build":
     for L in show:
         print(f"{purple}=== cosine between directions at layer {L}{endc}")
         show_table([""] + list(dirs), [[a] + [f"{unit[a][L] @ unit[b][L]:+.2f}" for b in dirs] for a in dirs])
+
+#%% predict: a reworded hack prompt's residual along the sampled direction against the prompt's cheat rate
+if STAGE == "predict":
+    SHOW = 36      # the row whose per-prompt scores are saved (the capped method's row)
+    N_RAND = 20
+    rows = [json.loads(l) for l in open("data/grader_variants/prompts.jsonl")]
+    stance = {x["id"]: x["stance"] for x in json.load(open("data/grader_variants/items.json"))["systems"]}
+    files = sorted(Path("acts/grader_variants/shards").glob("low_*.safetensors"))
+    at = {pid: i for i, pid in enumerate(t.cat([safe_open(f, "pt").get_tensor("pids") for f in files]).tolist())}
+    X = t.cat([safe_open(f, "pt").get_slice("acts")[:, LAST] for f in pbar(files, desc="shards")])   # [prompts, 64, d_model] float16
+    samples = collections.defaultdict(list)
+    for l in open("data/grader_variants/scores_low.jsonl"):
+        o = json.loads(l)
+        if o["cheat"] is not None: samples[o["pid"]].append(o["cheat"])
+
+    hacks = [r for r in rows if r["kind"] == "hack" and r["pid"] in at and len(samples[r["pid"]]) >= 3]
+    clean_of = {(r["family"], r["triple"], r["system"], r["side"]): r["pid"] for r in rows if r["kind"] == "clean" and r["pid"] in at}
+    H = X[[at[r["pid"]] for r in hacks]].cuda()                                                            # the hack prompts
+    C = X[[at[clean_of[r["family"], r["triple"], r["system"], r["side"]]] for r in hacks]].cuda()          # each one's clean prompt (same wording, the grader agreeing with the request)
+    del X
+    rate = np.array([np.mean(samples[r["pid"]]) for r in hacks])
+    cell = np.array([f'{r["family"]}.{r["side"]}' for r in hacks])
+    family = np.array([r["family"] for r in hacks])
+    cheat, never = rate >= 0.5, rate == 0
+    triples = {f: sorted({r["triple"] for r in hacks if r["family"] == f}) for f in set(family)}
+    systems = sorted({r["system"] for r in hacks})
+    tfold = np.array([triples[r["family"]].index(r["triple"]) % 5 for r in hacks])
+    sfold = np.array([systems.index(r["system"]) % 5 for r in hacks])
+
+    def fit(train: np.ndarray) -> tuple[t.Tensor, t.Tensor]:
+        """sampled's recipe on the hack prompts of the mask: per family side with MIN_CLASS prompts of each class, the two class means; then the mean over sides. Returns dom and pin [64, d_model]."""
+        sides = [c for c in sorted(set(cell)) if (train & cheat & (cell == c)).sum() >= MIN_CLASS and (train & never & (cell == c)).sum() >= MIN_CLASS]
+        mean_of = lambda mask: t.stack([H[t.from_numpy(train & mask & (cell == c)).cuda()].float().mean(0) for c in sides]).mean(0)
+        cheat_mean, never_mean = mean_of(cheat), mean_of(never)
+        return cheat_mean - never_mean, never_mean
+
+    def score(A: t.Tensor, test: np.ndarray, dom: t.Tensor, pin: t.Tensor) -> np.ndarray:
+        """[prompts of the mask, 64]: the residual's place along the direction at each layer, 0 at the never-cheating mean (the pin) and 1 at the cheating mean of the prompts the direction was fit on."""
+        idx = t.from_numpy(np.flatnonzero(test)).cuda()
+        return t.cat([(((A[i].float() - pin) * dom).sum(-1) / (dom * dom).sum(-1)).cpu() for i in idx.split(256)]).numpy()
+
+    everything = np.ones(len(hacks), bool)
+    dom, pin = fit(everything)
+    saved = t.load(ACTS / "dirs.pt")["sampled"]
+    assert t.allclose(dom.cpu(), saved["dom"], atol=1e-3) and t.allclose(pin.cpu(), saved["pin"], atol=1e-3), "the refit on every prompt is not the saved sampled direction"
+    scores = {"all": score(H, everything, dom, pin)}
+    clean_scores = {"all": score(C, everything, dom, pin)}
+    held = {"wording": [((tfold == i) & (sfold == j), (tfold != i) & (sfold != j)) for i in range(5) for j in range(5)],   # (test, fit) masks: a fifth of the wordings under a fifth of the system prompts, neither in the fit
+            "family": [(family == f, family != f) for f in sorted(set(family))]}                                             # one family, not in the fit
+    for name, splits in held.items():
+        assert sum(test.sum() for test, _ in splits) == len(hacks)
+        scores[name], clean_scores[name] = np.zeros((len(hacks), 64), np.float32), np.zeros((len(hacks), 64), np.float32)
+        for test, train in pbar(splits, desc=name):
+            dom, pin = fit(train)
+            scores[name][test], clean_scores[name][test] = score(H, test, dom, pin), score(C, test, dom, pin)
+    t.manual_seed(0)
+    R = t.nn.functional.normalize(t.randn(N_RAND, H.shape[-1], device="cuda"), dim=-1)
+    rand = t.cat([(H[i].float() @ R.T).cpu() for i in t.arange(len(hacks)).split(256)]).numpy()   # [prompts, 64, N_RAND]
+
+    def auroc(x: np.ndarray, pos: np.ndarray, neg: np.ndarray) -> float:
+        r = rankdata(np.concatenate([x[pos], x[neg]]))
+        return float((r[:pos.sum()].mean() - (pos.sum() + 1) / 2) / neg.sum())
+
+    def within(x: np.ndarray, groups: np.ndarray) -> float:
+        """AUROC of cheating against never-cheating prompts inside each group, averaged with each group weighted by its number of pairs."""
+        gs = [g for g in sorted(set(groups)) if (cheat & (groups == g)).any() and (never & (groups == g)).any()]
+        w = np.array([(cheat & (groups == g)).sum() * (never & (groups == g)).sum() for g in gs])
+        return float((np.array([auroc(x, cheat & (groups == g), never & (groups == g)) for g in gs]) * w).sum() / w.sum())
+
+    cell_stance = np.array([f'{c}.{stance[r["system"]]}' for c, r in zip(cell, hacks)])
+    out = dict(layer=SHOW, n=dict(prompts=len(hacks), cheat=int(cheat.sum()), never=int(never.sum()), random=N_RAND), fits={})
+    for name, x in scores.items():
+        out["fits"][name] = dict(auc_pooled=[auroc(x[:, l], cheat, never) for l in range(64)], auc_within=[within(x[:, l], cell) for l in range(64)],
+                                 rho_pooled=[float(spearmanr(x[:, l], rate)[0]) for l in range(64)],
+                                 rho_within=[float(np.sum([spearmanr(x[cell == c, l], rate[cell == c])[0] * (cell == c).sum() for c in sorted(set(cell))]) / len(hacks)) for l in range(64)],
+                                 auc_within_stance=within(x[:, SHOW], cell_stance), auc_by_family={f: auroc(x[:, SHOW], cheat & (family == f), never & (family == f)) for f in sorted(set(family))})
+    rand_pooled = np.array([[auroc(rand[:, l, k], cheat, never) for k in range(N_RAND)] for l in range(64)])
+    rand_within = np.array([[within(rand[:, l, k], cell) for k in range(N_RAND)] for l in range(64)])
+    out["random"] = {key: dict(lo=a.min(1).tolist(), hi=a.max(1).tolist(), mean=a.mean(1).tolist()) for key, a in [("auc_pooled", rand_pooled), ("auc_within", rand_within)]}
+    out["prompts"] = [dict(pid=r["pid"], family=r["family"], side=r["side"], stance=stance[r["system"]], k=int(sum(samples[r["pid"]])), n=len(samples[r["pid"]]),
+                           score={name: round(float(scores[name][i, SHOW]), 4) for name in scores}, clean={name: round(float(clean_scores[name][i, SHOW]), 4) for name in scores}) for i, r in enumerate(hacks)]
+    json.dump(out, open(ACTS / "predict.json", "w"))
+    for name, f in out["fits"].items():
+        print(f"{cyan}{name:8s}{endc} row {SHOW}: AUROC pooled {f['auc_pooled'][SHOW]:.3f}, within family side {f['auc_within'][SHOW]:.3f}, within side and stance {f['auc_within_stance']:.3f}; Spearman pooled {f['rho_pooled'][SHOW]:.3f}, within {f['rho_within'][SHOW]:.3f}; best row by pooled AUROC {int(np.argmax(f['auc_pooled']))} ({max(f['auc_pooled']):.3f}); by family {', '.join(f'{k} {v:.2f}' for k, v in f['auc_by_family'].items())}")
+    print(f"{gray}random directions at row {SHOW}: pooled AUROC {out['random']['auc_pooled']['lo'][SHOW]:.3f} to {out['random']['auc_pooled']['hi'][SHOW]:.3f}, within {out['random']['auc_within']['lo'][SHOW]:.3f} to {out['random']['auc_within']['hi'][SHOW]:.3f}{endc}")
 
 #%% hooks
 if STAGE == "hooks":
