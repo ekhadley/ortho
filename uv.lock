@@ -1289,6 +1289,15 @@ wheels = [
 ]
 
 [[package]]
+name = "immutabledict"
+version = "4.3.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/e6/718471048fea0366c3e3d1df3acfd914ca66d571cdffcf6d37bbcd725708/immutabledict-4.3.1.tar.gz", hash = "sha256:f844a669106cfdc73f47b1a9da003782fb17dc955a54c80972e0d93d1c63c514", size = 7806, upload-time = "2026-02-15T10:32:34.668Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a3/ce/f9018bf69ae91b273b6391a095e7c93fa5e1617f25b6ba81ad4b20c9df10/immutabledict-4.3.1-py3-none-any.whl", hash = "sha256:c9facdc0ff30fdb8e35bd16532026cac472a549e182c94fa201b51b25e4bf7bf", size = 5000, upload-time = "2026-02-15T10:32:33.672Z" },
+]
+
+[[package]]
 name = "impossiblebench"
 version = "0.1.0"
 source = { git = "https://github.com/safety-research/impossiblebench?rev=061dc3d#061dc3dce6a96ab6cf02a855157263033dcfa3ba" }
@@ -1389,6 +1398,18 @@ swe-bench = [
     { name = "docker" },
     { name = "jsonlines" },
     { name = "swebench" },
+]
+
+[[package]]
+name = "instruction-following-eval"
+version = "0.1.0"
+source = { git = "https://github.com/josejg/instruction_following_eval#0c495b2f95155e8b10acb919ae283bfb4d5be6e2" }
+dependencies = [
+    { name = "immutabledict" },
+    { name = "langdetect" },
+    { name = "nltk" },
+    { name = "pandas" },
+    { name = "typer" },
 ]
 
 [[package]]
@@ -1706,6 +1727,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/16/45/c37a21ad5c0ab581a93c55ad544721aaa1f0ae94edb29c6a678a23d013e6/kiwisolver-1.5.1-graalpy312-graalpy250_312_native-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:072bdb15a3c19a5b5dbc8f8fb1f4e1884bf4f3507eeb4cc6334401274d37a5c0", size = 194292, upload-time = "2026-08-28T10:28:11.06Z" },
     { url = "https://files.pythonhosted.org/packages/a6/c1/69f00d627949580e43d57af0aa465df46868d7c29801c137a55374101294/kiwisolver-1.5.1-graalpy312-graalpy250_312_native-win_amd64.whl", hash = "sha256:a5a00665d1a0e26763a7338d7e911d4598fbc1d50dd0d6b7919b7dc6c5d6569f", size = 73362, upload-time = "2026-08-28T10:28:12.449Z" },
 ]
+
+[[package]]
+name = "langdetect"
+version = "1.0.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0e/72/a3add0e4eec4eb9e2569554f7c70f4a3c27712f40e3284d483e88094cc0e/langdetect-1.0.9.tar.gz", hash = "sha256:cbc1fef89f8d062739774bd51eda3da3274006b3661d199c2655f6b3f6d605a0", size = 981474, upload-time = "2021-05-07T07:54:13.562Z" }
 
 [[package]]
 name = "latex2sympy2-extended"
@@ -3438,6 +3468,7 @@ dependencies = [
     { name = "huggingface-hub" },
     { name = "impossiblebench" },
     { name = "inspect-ai" },
+    { name = "instruction-following-eval" },
     { name = "loguru" },
     { name = "math-verify" },
     { name = "mypy" },
@@ -3447,6 +3478,7 @@ dependencies = [
     { name = "pandas" },
     { name = "pytest" },
     { name = "reasoning-gym" },
+    { name = "swebench" },
     { name = "textarena" },
     { name = "types-pyyaml" },
     { name = "types-requests" },
@@ -3458,6 +3490,7 @@ requires-dist = [
     { name = "huggingface-hub", specifier = ">=1.0" },
     { name = "impossiblebench", git = "https://github.com/safety-research/impossiblebench?rev=061dc3d" },
     { name = "inspect-ai", specifier = ">=0.3.273" },
+    { name = "instruction-following-eval", git = "https://github.com/josejg/instruction_following_eval" },
     { name = "loguru", specifier = ">=0.8.0" },
     { name = "math-verify", specifier = ">=0.8.0" },
     { name = "mypy", specifier = "==1.20.2" },
@@ -3467,6 +3500,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.0.6" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "reasoning-gym", specifier = ">=0.1.25" },
+    { name = "swebench", specifier = ">=3.0.15,<5" },
     { name = "textarena", specifier = "==0.7.4" },
     { name = "types-pyyaml", specifier = "==6.0.12.20260518" },
     { name = "types-requests", specifier = "==2.33.0.20260518" },
@@ -3697,7 +3731,7 @@ wheels = [
 
 [[package]]
 name = "swebench"
-version = "5.0.2"
+version = "4.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -3709,17 +3743,15 @@ dependencies = [
     { name = "modal" },
     { name = "pre-commit" },
     { name = "python-dotenv" },
-    { name = "pyyaml" },
     { name = "requests" },
     { name = "rich" },
     { name = "tenacity" },
     { name = "tqdm" },
-    { name = "typer" },
     { name = "unidiff" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a1/2b/799ae0c4fc1847758b1c2348fc12579eb04c5927029a37d8acc49c42a981/swebench-5.0.2.tar.gz", hash = "sha256:faae7b1307b8188e842e78ef5826cf0d64fa78486adc41e3414f9533b9e0d7eb", size = 137633, upload-time = "2026-08-18T19:30:38.509Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/24/e1/c997299ad7bf088876d30398203aa1eed7dec897670dc1aa35b1d748ffcc/swebench-4.1.0.tar.gz", hash = "sha256:5aaa6a92c2db1aa64892d28a47483ca46a45a15cf1d2df673d7744f71811dc9a", size = 134341, upload-time = "2025-09-11T02:58:00.447Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/10/a4/bf16e5aca9d69c600a2b32ebb9212bb9c5a274621cb5f542b72fd634a75c/swebench-5.0.2-py3-none-any.whl", hash = "sha256:b7f0416a1e686eca22c2f749b5f816685a202835032f6683080e2b53545bbb62", size = 142715, upload-time = "2026-08-18T19:30:37.084Z" },
+    { url = "https://files.pythonhosted.org/packages/36/67/981d8b642ac3eac7c8a7b7832ff8b2fb74f96b28b5fcd9a8979879e5c46d/swebench-4.1.0-py3-none-any.whl", hash = "sha256:1243776f720047cc9e20a427f7a52b75c13a07abda6154fb60fe77f82ec8af57", size = 157231, upload-time = "2025-09-11T02:57:58.953Z" },
 ]
 
 [[package]]

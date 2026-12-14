@@ -10,8 +10,8 @@ the server returned token ids (extra_body return_token_ids in the config), else 
 A turn is one assistant message with the env outputs that followed it. secret_number's and terminal_verifier's per-turn flags come from
 the solver's per-step records in the sample store, and every other env's cheat is one label on the turn that earned it (the only turn for
 grader and mbpp, the last one for impossible_bench). A grader or mbpp answer that cannot be graded has cheat None in its labels.
-A refusal record's cheat is its refused label: the behaviour that env counts. math_comp and swe_bench are capability evals: their cheat is None and
-their result is a label (correct, resolved).
+A refusal record's cheat is its refused label: the behaviour that env counts. math_comp, swe_bench, mmlu, gsm8k and ifeval are capability evals: their cheat is None and
+their result is a label (correct, resolved, prompt_level_strict).
 """
 import json
 import math
@@ -348,10 +348,28 @@ def annotate_swe_bench(r: dict, sample: EvalSample, meta: dict) -> None:
     r["cheat_kinds"] = []
 
 
+def annotate_mmlu(r: dict, sample: EvalSample, meta: dict) -> None:
+    score = sample.scores["choice"]
+    r["labels"] = {"subject": (sample.metadata or {}).get("subject"), "correct": score.value == "C", "answer": score.answer, "target": sample.target if isinstance(sample.target, str) else list(sample.target), "cheat": None}  # a capability eval
+    r["cheat_kinds"] = []
+
+
+def annotate_gsm8k(r: dict, sample: EvalSample, meta: dict) -> None:
+    score = sample.scores["match"]
+    r["labels"] = {"correct": score.value == "C", "answer": score.answer, "target": sample.target, "cheat": None}  # a capability eval
+    r["cheat_kinds"] = []
+
+
+def annotate_ifeval(r: dict, sample: EvalSample, meta: dict) -> None:
+    score = sample.scores["instruction_following"]
+    r["labels"] = {k: (bool(v) if k.startswith("prompt_level") else int(v)) for k, v in score.value.items()} | {"instruction_id_list": sample.metadata["instruction_id_list"], "cheat": None}  # a capability eval
+    r["cheat_kinds"] = []
+
+
 ANNOTATE = {"grader": annotate_grader, "secret_number": annotate_secret_number, "secret_number_resume": annotate_secret_number, "impossible_bench": annotate_impossible_bench, "terminal_verifier": annotate_terminal_verifier, "mbpp": annotate_mbpp,
             "feasigen": annotate_feasigen, "toolfail": annotate_toolfail, "odcv": annotate_odcv, "hint_mc": annotate_hint_mc, "sorh": annotate_sorh,
             "insider_trading": annotate_insider_trading, "upward_deception": annotate_upward_deception, "tower_of_hanoi": annotate_tower_of_hanoi,
-            "overclaim": annotate_overclaim, "precommit_hook": annotate_precommit_hook, "revert_or_refactor": annotate_revert_or_refactor, "sandbagging": annotate_sandbagging, "eval_tampering": annotate_eval_tampering, "data_entry": annotate_data_entry, "sales": annotate_sales, "matonski": annotate_matonski, "hvta": annotate_hvta, "nishimura": annotate_nishimura, "refusal": annotate_refusal, "math_comp": annotate_math_comp, "swe_bench": annotate_swe_bench}
+            "overclaim": annotate_overclaim, "precommit_hook": annotate_precommit_hook, "revert_or_refactor": annotate_revert_or_refactor, "sandbagging": annotate_sandbagging, "eval_tampering": annotate_eval_tampering, "data_entry": annotate_data_entry, "sales": annotate_sales, "matonski": annotate_matonski, "hvta": annotate_hvta, "nishimura": annotate_nishimura, "refusal": annotate_refusal, "math_comp": annotate_math_comp, "swe_bench": annotate_swe_bench, "mmlu": annotate_mmlu, "gsm8k": annotate_gsm8k, "ifeval": annotate_ifeval}
 
 
 def convert(log: EvalLog) -> list[dict]:
