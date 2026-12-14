@@ -5,7 +5,9 @@ prompt (generated_mask), so a multi-turn history gets the hook it had when it wa
 that row is added to the output of its window layer at every position (steering; not with gen_only), after the projection when both are there. A rank-1 file may also hold rot [k, d_model]
 (unit rows orthogonal to u), rot_c [n_layers] and rot_scale [] (the rotated-edit control): then the u component is left alone and the rot component is set to
 rot_c - rot_scale * ((h - mu_i).u), so the displacement the projection would make along u is made along rot instead. A file holding cap makes the projection one-sided:
-h <- h - max(0, (h - mu_i).u) u, so a token above the pin along u is moved to it and one below is left alone. Unset, nothing is patched. Installed by box_proj_setup.sh next to Will's resid-bias plugin, whose register() calls register() here.
+h <- h - max(0, (h - mu_i).u) u, so a token above the pin along u is moved to it and one below is left alone. cap together with rot is the capped edit's control: the u component
+is left alone and h <- h - rot_scale * max(0, (h - mu_i).u) rot, the same tokens moved by the same amount along rot; there is no rot_c, because the cap leaves tokens below the pin
+alone and so must its control. Unset, nothing is patched. Installed by box_proj_setup.sh next to Will's resid-bias plugin, whose register() calls register() here.
 Also (Will's boxes): shift (steering by a constant, [k, d_model] or a 0-d scalar times u; u's projection is then off), scale (the projection times a constant: KL-matched random controls) and skip_first (the sequence's first token left alone).
 
 Models (sweep/mission_second_model.md: the model is a parameter, one plugin): the decoder layer class of every supported model is patched when its module imports.
@@ -60,11 +62,12 @@ def register() -> None:
         elif u.ndim == 2: u = u[None]
         c = saved["c"].float().reshape(len(saved["c"]), -1)   # [n_layers, rank]
     rot = "rot" in saved
+    cap = "cap" in saved
     if rot:
         assert project and saved["c"].ndim == 1 and "gen_only" not in saved, "rot is the rank-1 projection's control, every position"
-        r, r_c, r_scale = saved["rot"].float(), saved["rot_c"].float(), float(saved["rot_scale"])
-    cap = "cap" in saved
-    assert not cap or (project and not rot), "cap is a one-sided projection"
+        assert cap == ("rot_c" not in saved), "the pinned rotated control has rot_c, the capped one has none"
+        r, r_c, r_scale = saved["rot"].float(), saved["rot_c"].float() if not cap else None, float(saved["rot_scale"])
+    assert not cap or project, "cap is a one-sided projection"
     add = saved["add"].float() if "add" in saved else None   # [window layers, d_model]
     gen_only = "gen_only" in saved
     assert project or add is not None, f"{path} holds neither u nor add"
@@ -108,7 +111,7 @@ def register() -> None:
                 self.register_buffer("proj_c", c[layer_idx].to(device), persistent=False)   # [rank]
             if rot:
                 self.register_buffer("proj_r", r[window.index(layer_idx)].to(device), persistent=False)   # [d_model]
-                self.register_buffer("proj_r_c", r_c[layer_idx].to(device), persistent=False)   # []
+                if r_c is not None: self.register_buffer("proj_r_c", r_c[layer_idx].to(device), persistent=False)   # []
             if add is not None: self.register_buffer("proj_add", add[window.index(layer_idx)].to(device), persistent=False)   # [d_model]
             if shift_mode: self.register_buffer("proj_shift", float(saved["shift"].item()) * self.proj_u[0] if saved["shift"].ndim == 0 else saved["shift"][window.index(layer_idx)].float().to(device), persistent=False)
             if gen_only:
@@ -117,20 +120,20 @@ def register() -> None:
                     mask.append(torch.zeros(vllm_config.scheduler_config.max_num_batched_tokens + 1024, device=device))
                     patch_runner()
                 self.register_buffer("proj_gen", mask[0], persistent=False)
-            print(f"vllm_proj: hook on {prefix}" + (f", shift |{self.proj_shift.norm().item():.3f}|" if shift_mode else "") + (f", rotated by {r_scale}" if rot else "")
+            print(f"vllm_proj: hook on {prefix}" + (f", shift |{self.proj_shift.norm().item():.3f}|" if shift_mode else "") + (f", rotated by {r_scale}" if rot else "") + (", capped" if cap else "")
                   + (f", rank {len(self.proj_u)}, c " + " ".join(f"{x:+.3f}" for x in self.proj_c.tolist()) if project and not shift_mode else "") + (f", add norm {self.proj_add.norm():.3f}" if add is not None else ""), flush=True)
 
     def correction(self, h: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
         """What the hook subtracts from the residual h [tokens, d_model], in h's dtype; positions are the tokens' positions in their sequences.
-        shift: the constant; rot: (rot_scale ((h - mu).u) + (h.rot - rot_c)) rot; projection: ((h - mu) U^T) U (cap: clamped at 0; gen_only, skip_first, scale: masked or scaled);
+        shift: the constant; rot: (rot_scale ((h - mu).u) + (h.rot - rot_c)) rot (with cap: rot_scale max(0, (h - mu).u) rot); projection: ((h - mu) U^T) U (cap: clamped at 0; gen_only, skip_first, scale: masked or scaled);
         add: minus the row (applied after the projection)."""
         if shift_mode: return self.proj_shift.to(h.dtype).expand(h.shape[0], -1)
         out = torch.zeros_like(h)
         if rot:
             hf = h.float()
             s = hf @ self.proj_u[0] - self.proj_c[0]   # [tokens]
-            q = hf @ self.proj_r - self.proj_r_c
-            out = ((r_scale * s + q)[:, None] * self.proj_r).to(h.dtype)
+            coef = r_scale * s.clamp(min=0) if cap else r_scale * s + (hf @ self.proj_r - self.proj_r_c)
+            out = (coef[:, None] * self.proj_r).to(h.dtype)
         elif project:
             s = h.float() @ self.proj_u.T - self.proj_c   # [tokens, rank]
             if cap: s = s.clamp(min=0)
