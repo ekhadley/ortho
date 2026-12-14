@@ -28,7 +28,7 @@ STAGE = sys.argv[1] if len(sys.argv) > 1 else "analyze"
 MODEL_ID, REVISION = ("Qwen/Qwen3.5-2B", None) if STAGE == "smoke" else ("Qwen/Qwen3.8-27B", "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0")
 VECTORS = Path("data/vectors/Qwen3.8-27B")
 WEIGHTS = Path("acts/weights")   # jlens_gain.py's cache of single tensors
-ARCHIVE = Path.home() / "wgmn/ortho_box_archive/59147695/models"   # Will's resid-bias rows
+ARCHIVE = Path("acts/box_archive/59147695/models"   # Will's resid-bias rows
 ACTS = Path("acts/neurons")
 INPUTS = ACTS / "inputs.pt"
 RESULTS = ACTS / ("smoke" if STAGE == "smoke" else "results")

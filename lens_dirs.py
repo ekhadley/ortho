@@ -26,10 +26,10 @@ from mechtools.lens import cluster_tables, readout_html, tabbed
 STAGE = sys.argv[1] if len(sys.argv) > 1 else "page"
 MODEL_ID, REVISION = "Qwen/Qwen3.8-27B", "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0"
 VECTORS = Path("data/vectors/Qwen3.8-27B")
-G9_FILE = Path.home() / "wgmn/ortho_box_archive/59147695/workspace/cheatbench-gpu/hf/stage9/directions/grid/G.safetensors"   # willjgriff/reward-hacking-ablation stage9/directions/grid
+G9_FILE = Path("acts/box_archive/59147695/workspace/cheatbench-gpu/hf/stage9/directions/grid/G.safetensors"   # willjgriff/reward-hacking-ablation stage9/directions/grid
 WEIGHTS = Path("acts/weights/Qwen3.8-27B")   # jlens_gain.py's cache of single tensors
 ACTS = Path("acts/lens_dirs")
-PROMPT_DOM = Path.home() / "wgmn/ortho_box_archive/59478943/acts/prompt_dom.pt"   # prompt_dom.py's cache, from its box of 2026-11-06
+PROMPT_DOM = Path("acts/box_archive/59478943/acts/prompt_dom.pt"   # prompt_dom.py's cache, from its box of 2026-11-06
 OUT = Path.home() / "wgmn/artifacts/2026-11-16_lens-readouts.html"
 ROWS = list(range(31, 65))                    # the hooks' rows: the outputs of decoder layers 30-63
 OLENS_LAYERS = list(range(32, 61, 4))         # the oracle lens's layers inside the window

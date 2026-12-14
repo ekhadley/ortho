@@ -41,5 +41,5 @@ rsync -a -e "$S" "$G:vllm_*.log" $G:box_setup.log acts/prompt_dirs/box/$G/ < /de
 .venv/bin/python -I acts/prompt_dirs/rent.py destroy $V
 echo "$(date -u +%T) destroyed"
 export OPENROUTER_API_KEY=$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2- | tr -d "\"'")
-.venv/bin/python ~/wgmn/ortho_box_archive/59441250/root/llm-reward-hacking-ablation/scripts/cheatbench_judge_openrouter.py --runs-root $OUT/runs --cheatbench-root ~/wgmn/cheatbench --out-root $OUT/judge --selection last --rows "$@" --workers 16
+.venv/bin/python rhablation/scripts/cheatbench_judge_openrouter.py --runs-root $OUT/runs --cheatbench-root ~/wgmn/cheatbench --out-root $OUT/judge --selection last --rows "$@" --workers 16
 echo "$(date -u +%T) DRIVE_DONE"

@@ -11,7 +11,7 @@ import torch as t
 from safetensors.torch import load_file, save_file
 
 OUT = Path("data/vectors/Qwen3.8-27B")
-A3 = Path.home() / "wgmn/ortho_box_archive/59147695/models/cb_a3/model-resid-bias.safetensors"
+A3 = Path("acts/box_archive/59147695/models/cb_a3/model-resid-bias.safetensors"
 DPO = ["grader_dpo", "grader_dpo_lr1e-4", "grader_dpo_beta1e-2", "grader_dpo_unit_init"]
 LAYERS = list(range(30, 64))
 SCREENS = Path("acts/dpo_screen")

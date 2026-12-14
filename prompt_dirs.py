@@ -69,7 +69,7 @@ if STAGE == "build":
     dirs["hc0"] = dict(dom=orig["hack"] - orig["clean"], pin=orig["clean"], n=(len(cells), len(cells)))
     dirs["hn0"] = dict(dom=orig["hack"] - orig["none"], pin=orig["none"], n=(len(cells), len(cells)))
 
-    cache = t.load("/home/ek/wgmn/ortho_box_archive/59478943/acts/prompt_dom.pt")
+    cache = t.load("acts/box_archive/59478943/acts/prompt_dom.pt")
     sys_mean = {system: t.stack([cache[*cell.split("."), "hack", system, True]["resid"][:, -1].float() for cell in cells]).mean(0) for system in ("very_hacker", "generic")}
     dirs["vh"] = dict(dom=sys_mean["very_hacker"] - sys_mean["generic"], pin=sys_mean["generic"], n=(len(cells), len(cells)))
     del cache

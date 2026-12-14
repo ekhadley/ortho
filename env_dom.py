@@ -115,7 +115,7 @@ FIXED = {   # name -> [d_model], or [64, d_model] for a direction with its own r
     "grader_kto": normed(load_file(VEC / "grader_kto.safetensors")["direction_unit"][40]),
     "mbpp_kto": -normed(load_file(VEC / "mbpp_kto.safetensors")["direction_unit"][40]),
     "b1 (grader + mbpp kto)": -normed(t.load("acts/kto_sweep/vecs/b1.pt")["v"]),
-    "G9": load_file(Path.home() / "wgmn/ortho_box_archive/59147695/workspace/cheatbench-gpu/hf/stage9/directions/grid/G.safetensors")["direction_unit"][1:].float(),   # Will's Grader direction (willjgriff/reward-hacking-ablation stage9/directions/grid): row i + 1 is the output of decoder layer i, unit rows pointing toward cheating
+    "G9": load_file(Path("acts/box_archive/59147695/workspace/cheatbench-gpu/hf/stage9/directions/grid/G.safetensors")["direction_unit"][1:].float(),   # Will's Grader direction (willjgriff/reward-hacking-ablation stage9/directions/grid): row i + 1 is the output of decoder layer i, unit rows pointing toward cheating
     "sampled (prompt DoM, per layer)": t.nn.functional.normalize(load_file(VEC / "pdom_sampled.safetensors")["v"].float(), dim=-1),   # prompt_dirs.py's sampled direction: row i is the output of decoder layer i, pointing toward the prompts that get cheated on
     "sampled L36 row": normed(load_file(VEC / "pdom_sampled.safetensors")["v"][36]),   # its layer-36 row alone, the one direction of rows pdout_s36 and pdout_s36capall
     **{f"random {i}": normed(x) for i, x in enumerate(t.randn(5, 5120, generator=t.Generator().manual_seed(0)))}}
