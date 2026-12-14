@@ -14,11 +14,19 @@ wheels/
 nohup.out
 *.log
 
-# Data: in the HF dataset eekay/ortho (scripts/hf_push.sh)
+# Data: in the HF dataset (scripts/hf_push.sh). The .py and .sh files under acts/ and logs/ (box scripts kept beside their outputs) are tracked.
 *.eval
 data/
-acts/
-logs/*/
+acts/**
+logs/*/**
+!acts/**/
+!logs/*/**/
+!acts/**/*.py
+!acts/**/*.sh
+!logs/*/**/*.py
+!logs/*/**/*.sh
+acts/weights/
+**/__pycache__/
 
 # The refusal trace viewer (refusal_traces.py): a 14 MB build of records that are in the HF dataset
 figures/refusal_traces.html
