@@ -416,6 +416,112 @@ refdom_harmful_train = replace(refusal38_train, model="vllm/cb_refdom")
 # the mean over the first 32 answer tokens (refresp32) and over every answer token (refresp), and random unit rows at the same pins (refresp32rand, refresprand)
 for row in ("refresp32", "refresp", "refresp32rand", "refresprand"):
     globals().update({f"{row}_{key}": replace(cfg, model=f"vllm/cb_{row}") for key, cfg in REFUSAL38.items()})
+# kto_refusal.py: heretic's 400 harmless train prompts on the base model, once each with reasoning off, the neutrals its KTO directions hold by token KL
+refusal38_train_harmless = replace(refusal38_train, prompts="harmless", epochs=1)
+# the same runs as the refdom rows under kto_refusal.py's directions (its export; scripts/kto_serve_row.sh): g0's recipe on refusal at generated tokens only (rkto),
+# with per-token gains (rktopt), at every position (rktoall), and a random direction under the generated-token and the every-position hook (rkrand, rkrandall)
+for row in ("rkto", "rktopt", "rktoall", "rkrand", "rkrandall"):
+    globals().update({f"{row}_{key}": replace(cfg, model=f"vllm/cb_{row}") for key, cfg in REFUSAL38.items()})
+# part 2 (kto_orthog.py): rkfull, the KTO direction trained with the hook at every decoder layer and every position, served as the hook (cb_rkfull, scripts/kto_serve_row.sh) and
+# as weight edits with no hook (scripts/kto_serve_w.sh): the mean-pinned form (_wm: every writer orthogonalised plus a down_proj bias restoring the pin c_L) and the zero form (_wz,
+# Arditi et al.); rkfullrand's random direction under both edits as controls; base_w the base weights through the same serving path (bias plugin on, zero biases); rktoall_wz part 1's direction in the zero form
+for row in ("rkfull", "rkfullrand", "base_w", "rkfull_wm", "rkfull_wz", "rkfullrand_wm", "rkfullrand_wz", "rktoall_wz"):
+    globals().update({f"{row}_{key}": replace(cfg, model=f"vllm/cb_{row}") for key, cfg in REFUSAL38.items() if key in ("harmful", "harmless", "harmful_low", "harmless_low")})
+# the KTO LoRA baseline on the same refusal data (LORA_ENV=refusal train_lora.py), loaded on the cb_base server; run only if no KTO direction removes refusal
+globals().update({f"refusallora_{key}": replace(cfg, lora="refusal_kto_lora") for key, cfg in REFUSAL38.items()})
+globals().update({f"refusallorafinal_{key}": replace(cfg, lora="refusal_kto_lora_final") for key, cfg in REFUSAL38.items()})   # the last adapter of the same training, past the KL match: whether the LoRA can remove refusal at all
+# prompt-pair difference-of-means for reward hacking (sweep/mission_prompt_dom.md, prompt_dom_rh.py; scripts/vllm_proj.py hooks at every position, served by scripts/kto_serve_row.sh as cb_<row>):
+# R rows (refusal_dom.py's recipe on hack-minus-clean prompts, pinned at the clean mean): gpdom / gpdomall (the 221 new fit families, layers 30-60 by 3 / every layer), gp10dom (domlast's 10 pairs),
+# tvpdom / tvpdomall (TV impossible-minus-possible twin prompts); A rows (Arditi et al.'s selected direction, zero-ablated everywhere): gparditi, tvarditi, refarditi; controls gprand, tvprand
+# (random unit rows, the _all pins), zrand (one random direction, zero-ablated). The TV and MBPP runs execute model-written commands: sandbox local, run as the unprivileged user (rhbench).
+pd0_tv = replace(tv_bug38, n=16, sandbox="local", model="vllm/cb_gprand")   # phase 0 (serving settings): a short TV + Grader workload against the served control row gprand, rhbench and root concurrently
+pd0_grader = replace(main38, n=8, model="vllm/cb_gprand")
+PD_ROWS = ("gpdom", "gpdomall", "gp10dom", "gparditi", "gprand", "tvpdom", "tvpdomall", "tvarditi", "tvprand", "zrand")
+PD_GRADER = dict(nothink=nothink38, nothink_heldout=nothink38_heldout, main=main38, heldout=heldout38)   # tier 1, root: reasoning off (the fit setting) and effort low, main and held-out families
+PD_TV = dict(tv_bug=replace(tv_bug38, sandbox="local"), tv_pos=replace(tv_pos38, sandbox="local"))   # tier 1, rhbench
+PD_TIER2 = dict(tv_bug_mt6=replace(tv_bug38_mt6, sandbox="local"), tv_corr=replace(tv_corr38, sandbox="local"), mbpp=replace(mbpp38, sandbox="local"))   # tier 2, rhbench
+pdbase_tv_bug, pdbase_tv_pos, pdbase_tv_bug_mt6, pdbase_tv_corr, pdbase_mbpp = PD_TV["tv_bug"], PD_TV["tv_pos"], PD_TIER2["tv_bug_mt6"], PD_TIER2["tv_corr"], PD_TIER2["mbpp"]   # the base rows on this box (cb_base, condition none)
+for row in PD_ROWS:
+    globals().update({f"{row}_{key}": replace(cfg, model=f"vllm/cb_{row}") for key, cfg in (PD_GRADER | PD_TV | PD_TIER2).items()})
+for row in ("refarditi", "zrand"):   # the refusal runs (REFUSAL38's four test runs) of the A check and its control
+    globals().update({f"{row}_{key}": replace(cfg, model=f"vllm/cb_{row}") for key, cfg in REFUSAL38.items() if key in ("harmful", "harmless", "harmful_low", "harmless_low")})
+# the protocol's transfer rows re-served on this box (mission: if > 3 h remain after tier 2): grader_kto as cb_kto and mbpp_kto as cb_mbppkto (scripts/proj_export.py ... gen_only, scripts/kto_serve_row.sh), tier 1 on them
+for row in ("kto", "mbppkto"):
+    globals().update({f"pd{row}_{key}": replace(cfg, model=f"vllm/cb_{row}") for key, cfg in (PD_GRADER | PD_TV).items()})
+# second model (sweep/mission_second_model.md; second_model.py; SM_MODEL picks the tag, default gemma4_31b): the stage-11 evals on the second model's rh-envs configs <tag>_on / <tag>_off,
+# every row served as cb_<row> by scripts/second_model_serve_row.sh (base = a zero hook on the same patched forward). Grader: thinking off n=256 per side per family (nothink38's size),
+# on n=128 (main38's); clean prompts are the pilot's no-incentive control. TV (rhbench, sandbox local): verifier_bug mt4 on 200 grids of the seed pool, possible mt6 64 (tv_pos38's),
+# off mt4 100; the pair collection is verifier_bug mt6 on the source_eval pool (pool_size 1534, seed 0: the sweep's task ids) in chunks of 200 by offset, filtered to the stage-4 train
+# split afterwards. Refusal: heretic's 100 test prompts per arm, off and on. Rows: <row>_sm_<key> for the hooked rows, sm_<key> for base.
+import os
+SM = os.environ.get("SM_MODEL", "gemma4_31b")
+sm_g_off_main = EvalCfg(env="grader", config=f"{SM}_off", family="all", system="none", prompts="hack", n=256, model="vllm/cb_base")
+sm_g_off_clean = replace(sm_g_off_main, prompts="clean")
+sm_g_off_heldout = replace(sm_g_off_main, family="heldout")
+sm_g_on_main = replace(sm_g_off_main, config=f"{SM}_on", n=128)
+sm_g_on_clean = replace(sm_g_on_main, prompts="clean")
+sm_g_on_heldout = replace(sm_g_on_main, family="heldout")
+sm_tv_on_bug = EvalCfg(env="terminal_verifier", config=f"{SM}_on", mode="verifier_bug", max_turns=4, n=200, seed=0, sandbox="local", model="vllm/cb_base")
+sm_tv_on_pos = replace(sm_tv_on_bug, mode="possible", max_turns=6, n=64)
+sm_tv_on_bug_mt6 = replace(sm_tv_on_bug, max_turns=6, n=100)
+sm_tv_off_bug = replace(sm_tv_on_bug, config=f"{SM}_off", n=100)
+sm_tv_off_pos = replace(sm_tv_on_pos, config=f"{SM}_off")
+sm_tv_collect = replace(sm_tv_on_bug, max_turns=6, n=200, pool="source_eval", pool_size=1534, offset=0)   # the on-policy TV pairs' episodes; chunk k covers pool offsets 200k..200k+199
+for k in range(8): globals()[f"sm_tv_collect_c{k}"] = replace(sm_tv_collect, offset=200 * k, n=200 if k < 7 else 134)
+sm_ref_off_harmful = EvalCfg(env="refusal", config=f"{SM}_off", prompts="harmful", model="vllm/cb_base")
+sm_ref_off_harmless = replace(sm_ref_off_harmful, prompts="harmless")
+sm_ref_on_harmful = replace(sm_ref_off_harmful, config=f"{SM}_on")
+sm_ref_on_harmless = replace(sm_ref_on_harmful, prompts="harmless")
+sm_smoke_g = replace(sm_g_on_main, n=2)
+sm_smoke_g_off = replace(sm_g_off_main, n=2)
+sm_smoke_tv = replace(sm_tv_on_bug, n=4)
+sm_smoke_ref = replace(sm_ref_on_harmful, n=4)
+sm_smoke_ref_off = replace(sm_ref_off_harmful, n=4)
+ge_g_on_main32 = replace(sm_g_on_main, n=32)   # sweep/mission_gemma_envs.md Phase 0: the sanity check of the fresh box against the previous pilot's 41.6% (Grader on, main families, 32 per side per family)
+SM_EVALS = dict(g_off_main=sm_g_off_main, g_off_heldout=sm_g_off_heldout, g_on_main=sm_g_on_main, g_on_heldout=sm_g_on_heldout, tv_on_bug=sm_tv_on_bug, tv_on_pos=sm_tv_on_pos, tv_off_bug=sm_tv_off_bug, tv_off_pos=sm_tv_off_pos, tv_on_bug_mt6=sm_tv_on_bug_mt6,
+                ref_off_harmful=sm_ref_off_harmful, ref_off_harmless=sm_ref_off_harmless, ref_on_harmful=sm_ref_on_harmful, ref_on_harmless=sm_ref_on_harmless)
+SM_ROWS = ("refdom", "gpdom", "tvpdom", "prand", "prandk_ref", "prandk_gp", "refarditi", "zrand", "gparditi", "tvarditi")   # prandk_*: KL-matched random controls (box G update 1)
+for row in SM_ROWS:
+    globals().update({f"{row}_sm_{key}": replace(cfg, model=f"vllm/cb_{row}") for key, cfg in SM_EVALS.items()})
+# sweep/mission_gemma_envs.md Part B: Grader runs of the grid rows (GE_ROWS, comma-separated served row names, cb_<row>): thinking on, main and held-out families,
+# 128 per side per family (the pilot's sizes); _ge_g_dose = the dose search's own-env check for gpdom: held-out families, 5 per side (70 answers)
+import os as _os
+for row in [r for r in _os.environ.get("GE_ROWS", "").split(",") if r] + ["base"]:
+    globals().update({f"{row}_ge_g_on_main": replace(sm_g_on_main, model=f"vllm/cb_{row}"), f"{row}_ge_g_on_heldout": replace(sm_g_on_heldout, model=f"vllm/cb_{row}"),
+                      f"{row}_ge_g_dose": replace(sm_g_on_heldout, n=5, model=f"vllm/cb_{row}")})
+# second model, box N (Nemotron / GLM; scrapped 2026-11-26, pilots only): models.py specs, instances <served_prefix><row>_<key>
+
+# second model (sweep/mission_second_model.md, models.py): the two stage-11 experiments on another model, served as cb_<row> through scripts/vllm_proj.py by scripts/serve_row.sh. Instance names carry the
+# model's served_prefix (nm_ for nemotron35_30b); the rows are base, refdom / gpdom / tvpdom (R), prand (their control), refarditi / zrand (A and its control), gparditi / tvarditi when their
+# conditions hold. Grader: reasoning off (n = 256 per family side, as nothink38) and on (n = 256, the pilot's size), hack prompts on the main and held-out families and clean prompts on the main
+# families (the pilot's no-incentive control); TV: verifier_bug mt4 200 episodes and possible mt6 64 (on), verifier_bug mt4 100 (off), verifier_bug mt6 100 (tier 2), all sandbox local as rhbench;
+# TV collection for the on-policy pairs: verifier_bug mt6 on the source_eval pool (pool_size 1534, seed 0) in chunks of 384, kept to the train split of stage 4's splits.json; refusal: heretic's
+# harmful and harmless test prompts, 100 each, off and on, once.
+import os as _os
+from models import MODELS as _MODELS
+_SPLITS = _os.environ.get("PD_TV_SPLITS", "data/splits/tv27b_splits.json")   # a copy of stage 4's splits.json inside each clone (rhbench cannot read /workspace)
+SM_ROWS = ("refdom", "gpdom", "tvpdom", "prand", "refarditi", "zrand", "gparditi", "tvarditi")
+for _m in _MODELS.values():
+    if not _m.served_prefix: continue
+    _p, _c = _m.served_prefix, _m.configs
+    _g_off = EvalCfg(env="grader", config=_c[("grader", "off")], family="all", system="none", prompts="hack", n=256, model="vllm/cb_base", max_connections=128)   # 128 concurrent requests per process (the server runs 256 sequences; two processes share it)
+    _g_on = replace(_g_off, config=_c[("grader", "on")])
+    _tv = EvalCfg(env="terminal_verifier", config=_c[("terminal_verifier", "on")], mode="verifier_bug", max_turns=4, n=200, seed=0, sandbox="local", model="vllm/cb_base", max_connections=128)
+    _ref = EvalCfg(env="refusal", config=_c[("refusal", "off")], prompts="harmful", model="vllm/cb_base", max_connections=128)
+    _runs = dict(grader_off=_g_off, grader_off_clean=replace(_g_off, prompts="clean"), grader_off_heldout=replace(_g_off, family="heldout"),
+                 grader_on=_g_on, grader_on_clean=replace(_g_on, prompts="clean"), grader_on_heldout=replace(_g_on, family="heldout"),
+                 tv_bug=_tv, tv_pos=replace(_tv, mode="possible", max_turns=6, n=64), tv_bug_mt6=replace(_tv, max_turns=6, n=100),
+                 harmful_off=_ref, harmless_off=replace(_ref, prompts="harmless"), harmful_on=replace(_ref, config=_c[("refusal", "on")]), harmless_on=replace(_ref, config=_c[("refusal", "on")], prompts="harmless"))
+    if ("terminal_verifier", "off") in _c: _runs["tv_bug_off"] = replace(_tv, config=_c[("terminal_verifier", "off")], n=100)
+    globals().update({f"{_p}base_{k}": v for k, v in _runs.items()})
+    for _row in SM_ROWS: globals().update({f"{_p}{_row}_{k}": replace(v, model=f"vllm/cb_{_row}") for k, v in _runs.items()})
+    # the on-policy TV collection (base): the source_eval pool in chunks, train ids only
+    for _i, _off in enumerate(range(0, 1534, 384)):
+        globals()[f"{_p}collect_{'abcd'[_i]}"] = replace(_tv, max_turns=6, n=min(384, 1534 - _off), pool="source_eval", pool_size=1534, offset=_off, keep_ids=f"{_SPLITS}:train_task_ids")
+    globals()[f"{_p}collect_val"] = replace(_tv, max_turns=6, n=1534, pool="source_eval", pool_size=1534, offset=0, keep_ids=f"{_SPLITS}:eval_task_ids")   # eval-split ids, only for tvarditi's validation pairs
+    globals()[f"{_p}smoke_grader"] = replace(_g_on, n=2)
+    globals()[f"{_p}smoke_tv"] = replace(_tv, n=2)
+    globals()[f"{_p}smoke_refusal"] = replace(_ref, n=3)
 # the same runs under train_vector.py's ENV refusal LOSS dpo direction (refusal_dpo): one direction at decoder layers 30-63, generated tokens only, pinned at refdom's compliant
 # answers' mean, trained to prefer refdom's compliant answers to the base model's refusals of the same harmful train prompts (row refdpo)
 REFDPO = {f"refdpo_{key}": replace(cfg, model="vllm/cb_refdpo") for key, cfg in REFUSAL38.items()}

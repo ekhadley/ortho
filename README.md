@@ -225,6 +225,7 @@ scripts/          setup_vast.sh, serve.sh (the vLLM command), serve_lora.sh (the
 grader_lens.py    finding directions
 mbpp_dom.py       Will's MBPP direction recipe on our rollouts, saved for the projection hook
 refusal_dom.py    heretic's refusal direction (difference of means on its prompts) as the projection hook, and the log-prob screen of refusing and compliant answers under it
+kto_refusal.py    the KTO projection recipe (g0) trained on refusal: base refusals against refdom's compliant answers, its served rows and the LoRA rule
 prompt_dirs.py    difference-of-means directions from grader prompts alone (hack against clean and none prompts, system prompts against each other, prompts that get cheated on against prompts that do not) served as projection and steering rows at layers 30-60; pdom_rows.py is the row table, scripts/pdom_check.py the served-against-HF check, acts/prompt_dirs/ the box scripts, figures/2026-12-06_prompt-dom-rows.html the results page; acts/prompt_dirs/tb/ the Terminal-Bench scripts (a vast VM running harbor against the GPU box)
 sampled_variants.py  the sampled direction refit at other tokens (prompt positions, an empty thinking block) (harvest, build); served as rows pdsv_*, and one layer's row at every layer as pdout_s<layer>
 sampled_plots.py  the sampled direction across envs as bar charts: cheating, honest work and steering (figures/2026-12-07_sampled-*_{dark,light}.png)
