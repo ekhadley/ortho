@@ -5,7 +5,7 @@ Reward-hacking environments as [Inspect](https://inspect.aisi.org.uk/) tasks, ea
 ## Install
 
 ```bash
-uv add "rhenvs @ git+https://github.com/orthogonalizing-rh/ortho#subdirectory=rh-envs"
+uv add "rhenvs @ git+https://github.com/ekhadley/ortho#subdirectory=rh-envs"
 uv sync --upgrade-package rhenvs     # pull a newer commit
 ```
 
