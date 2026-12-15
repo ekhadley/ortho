@@ -1,7 +1,7 @@
 #!/bin/bash
 # On the GPU box, from ~/ortho: bash scripts/kto_refusal_box.sh <stage>, kto_refusal.py's runs end to end, one stage at a time and in this order. Each prints
 # STAGE_DONE <stage> at the end, RUN_DONE / RUN_FAILED per eval and <STAGE>_FAILED when it cannot go on; tee it to a log.
-#   setup    the venv, the serving venv (scripts/kto_serve_setup.sh), the weights, and the refusal records, refusal vectors and base grader records it reads (HF eekay/ortho)
+#   setup    the venv, the serving venv (scripts/kto_serve_setup.sh), the weights, and the refusal records, refusal vectors and base grader records it reads (HF orthogonalizing-rh/ortho)
 #   sample   a smoke eval, then the base model's answers to heretic's 400 harmless train prompts (run.py refusal38_train_harmless): the neutrals
 #   train    kto_refusal.py data, prep, the two-step smoke config, every config, export (vLLM stopped)
 #   check    kto_refusal.py check: first-token KL, MMLU and the cosines with the DoM directions (vLLM stopped)
@@ -23,7 +23,7 @@ setup)
     UV_HTTP_TIMEOUT=900 uv sync
     UV_HTTP_TIMEOUT=900 bash scripts/kto_serve_setup.sh
     .venv/bin/hf download Qwen/Qwen3.8-27B --revision $REVISION > /dev/null
-    .venv/bin/hf download eekay/ortho --repo-type dataset --local-dir . --include "data/inspect/refusal/*" --include "data/vectors/Qwen3.8-27B/refusal_*" --include "data/inspect/grader/2026-11-05T02-38-*"
+    .venv/bin/hf download orthogonalizing-rh/ortho --repo-type dataset --local-dir . --include "data/inspect/refusal/*" --include "data/vectors/Qwen3.8-27B/refusal_*" --include "data/inspect/grader/2026-11-05T02-38-*"
     echo "STAGE_DONE setup $(date -u +%T)";;
 sample)
     bash ~/serve_row.sh base || { echo "SAMPLE_FAILED serve base"; exit 1; }

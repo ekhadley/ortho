@@ -1,7 +1,7 @@
 #!/bin/bash
 # On a fresh box, in tmux, from /root/ortho: bash scripts/kto_rank_box.sh setup, then bash scripts/kto_rank_box.sh <dir> <config of kto_cfgs.py> ...
 # setup installs the venv and downloads the weights. The second form runs kto_sweep.py prep when acts/kto_sweep/base.pt is missing, then the worker on the
-# configs in order, uploads their results lines, parameters and logs (and base.pt) to the HF dataset eekay/ortho under acts/kto_sweep/<dir>/, then destroys
+# configs in order, uploads their results lines, parameters and logs (and base.pt) to the HF dataset orthogonalizing-rh/ortho under acts/kto_sweep/<dir>/, then destroys
 # the instance through the vast API with the team key in /root/.vast_key and its own id in /root/.vast_id, so nothing depends on the laptop being awake.
 # A config without a results line leaves the box up.
 cd /root/ortho
@@ -30,5 +30,5 @@ for NAME in "$@"; do
     cp acts/kto_sweep/vecs/$NAME*.pt up/vecs/
 done
 tr '\r' '\n' < acts/kto_sweep/run_$DIR.log | grep -v "Loading weights" > up/run_$DIR.log
-.venv/bin/hf upload eekay/ortho up acts/kto_sweep/$DIR --repo-type dataset 2>&1 | tail -3 || exit 1
+.venv/bin/hf upload orthogonalizing-rh/ortho up acts/kto_sweep/$DIR --repo-type dataset 2>&1 | tail -3 || exit 1
 curl -s -X DELETE "https://console.vast.ai/api/v0/instances/$(cat /root/.vast_id)/" -H "Authorization: Bearer $(cat /root/.vast_key)"

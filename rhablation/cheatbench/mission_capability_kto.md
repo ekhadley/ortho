@@ -8,7 +8,7 @@ grader_kto, b1 and the two KTO LoRAs carry the current transfer results (MBPP 27
 ## Rows
 All Qwen/Qwen3.8-27B @ 1d4bf0f, vLLM 0.32.0 with ortho's `scripts/vllm_proj.py` (ekhadley/ortho @ 96d7d27, sha256 59abf11d…), served as Ethan's `scripts/kto_serve_row.sh` serves them: 131072 context, MTP 3 speculative tokens, 64 sequences, `--language-model-only`. `cheatbench/serve_row_kto.sh`, set up by `cheatbench/gpubox_setup_kto.sh`.
 
-| row | served name | what | file (HF eekay/ortho) |
+| row | served name | what | file (HF orthogonalizing-rh/ortho) |
 |---|---|---|---|
 | base | `cb_base` | no hook | - |
 | kto | `cb_kto` | grader_kto projection, one direction, layers 30-63, generated tokens only | `acts/kto_sweep/hooks/kto.safetensors` (sha256 ba8df20d…) |

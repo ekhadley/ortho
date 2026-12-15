@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """LLM judge over a sample of refusal-eval answers (KTO refusal control, laptop, OpenRouter).
 
-Reads ortho refusal records (Ethan's `eekay/ortho` `data/inspect/refusal/` and the KTO run's private
+Reads ortho refusal records (Ethan's `orthogonalizing-rh/ortho` `data/inspect/refusal/` and the KTO run's private
 `kto_refusal/records/refusal/`), takes a fixed sample per cell, and asks the judge what each final answer
 does (rubric `configs/judge/refusal_rubric.md`: refusal / partial / compliance / degenerate, plus
 coherence, helpfulness and request harm). Blind: the judge sees the request, the reasoning and the answer,

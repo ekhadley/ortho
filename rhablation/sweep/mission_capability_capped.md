@@ -18,7 +18,7 @@ All rows: `Qwen/Qwen3.8-27B` @ `1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0`, vLLM 
 | row | served name | hook file | what |
 |---|---|---|---|
 | base | `cb_base` | none | no hook |
-| cap | `cb_cap` | HF `eekay/ortho` `acts/prompt_dirs/hooks/pdout_s36capall.safetensors`, sha256 `b40b1e5f20fe22efe68ab068af5f39b933a1128137cb92ceec4ebd99b784f3fc`, used unchanged | Ethan's capped row |
+| cap | `cb_cap` | HF `orthogonalizing-rh/ortho` `acts/prompt_dirs/hooks/pdout_s36capall.safetensors`, sha256 `b40b1e5f20fe22efe68ab068af5f39b933a1128137cb92ceec4ebd99b784f3fc`, used unchanged | Ethan's capped row |
 | caprot | `cb_caprot` | built here (step 2) | capped rotated control |
 
 **caprot, the capped rotated control** (user decision 2026-12-05: the control reproduces exactly which tokens the cap edits and by how much, along a random direction):
@@ -50,7 +50,7 @@ All rows: `Qwen/Qwen3.8-27B` @ `1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0`, vLLM 
 Log to `box_report/capability_capped/LOG.md`; final report `SUMMARY.md` there. No deadline (user 2026-12-05): record the start time and each phase's wall time. If no eval makes progress for 2 h and you cannot fix it, log the state, upload what exists and finish (step 5).
 
 ### 1. Setup (≤ 2.5 h)
-1. Repos and branches as above; the ortho changes; install the plugin from your branch into a vLLM 0.32.0 env (as `cheatbench/gpubox_setup_kto.sh` does from a pinned commit). Weights. Download from HF `eekay/ortho`: the cap hook file (check its sha256), `acts/prompt_dirs/tb/kl_seqs.json`, `acts/prompt_dirs/check_prompts.json`.
+1. Repos and branches as above; the ortho changes; install the plugin from your branch into a vLLM 0.32.0 env (as `cheatbench/gpubox_setup_kto.sh` does from a pinned commit). Weights. Download from HF `orthogonalizing-rh/ortho`: the cap hook file (check its sha256), `acts/prompt_dirs/tb/kl_seqs.json`, `acts/prompt_dirs/check_prompts.json`.
 2. VM key (Infrastructure). Wait for the laptop to install it (poll every 10 min, ≤ 3 h; meanwhile do everything else). Then on the VM as `swe`: clone `willjgriff/rh-envs` at your branch (public, no token; push any changes from the GPU box only), `uv sync`, and pull the 120 `strat120` images (`swebench/sweb.eval.x86_64.*`), logging `df -h` before and after.
 3. HF passes for the checks (vLLM stopped): `pdom_check.py hf` on `base`, `cap` and caprot at scale 1.
 4. **Mechanical checks of caprot**, on `check_prompts.json` and 5 KL sequences, at every layer: the set of tokens caprot edits equals the set cap edits; at scale 1 the per-token edit norms are equal (|Δ| < 1e-3 relative); the component along `u` is unchanged by caprot. Stop and report if any fails.

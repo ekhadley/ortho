@@ -25,7 +25,7 @@ The laptop's message about upward_deception never reached you. GLM-5 judge pass 
 
 ## Serving the rows
 Ethan's rows are served by his vLLM plugin (vLLM 0.32.0 + ortho `scripts/vllm_proj.py`), not by the vLLM 0.34 in `~/vllm-env`. The laptop synced the repo copy with two updated scripts:
-1. As root: `KTO_HF_HOME=/workspace/.hf_home bash cheatbench/gpubox_setup_kto.sh` (installs vLLM 0.32.0 + plugin in `/root/kto/serve`, downloads and sha-checks the hooks and LoRAs from HF `eekay/ortho`, builds the random hook, reuses the cached weights, then serves `cb_base`). ~20-40 min. Log it.
+1. As root: `KTO_HF_HOME=/workspace/.hf_home bash cheatbench/gpubox_setup_kto.sh` (installs vLLM 0.32.0 + plugin in `/root/kto/serve`, downloads and sha-checks the hooks and LoRAs from HF `orthogonalizing-rh/ortho`, builds the random hook, reuses the cached weights, then serves `cb_base`). ~20-40 min. Log it.
 2. Switch rows with `bash cheatbench/serve_row_kto.sh <row>` (refuses while requests are in flight). Served names: `cb_<row>`; the LoRA rows are requested as `cb_graderlora` / `cb_mbpplora`.
 3. Run evals against it: `/root/envs_run.sh` hardcodes `--model vllm/Qwen/Qwen3.8-27B`; give it a `MODEL` override (default unchanged) and pass `MODEL=vllm/cb_<row>`. Check with one chat request per row that the hook is on (the serve log prints the hooked layer count; base and LoRA rows print 0).
 

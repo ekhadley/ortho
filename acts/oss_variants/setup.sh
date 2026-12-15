@@ -1,6 +1,6 @@
 # bash acts/oss_variants/setup.sh <watchdog hours>, from the repo root on the laptop, after rent.py status has written ssh_config: the box's vast key and id, the spend-cap watchdog
 # (those hours, or team credit under $25), the HF token, the code and acts/oss_variants/inputs.pt, then in a tmux session named setup the ortho venv, the gpt-oss-120b weights,
-# oss_variants.py harvest (~/harvest.log) and the shards uploaded to the HF dataset eekay/ortho under acts/oss_variants/shards (~/upload.log); ~/box_setup.log ends BOX_DONE.
+# oss_variants.py harvest (~/harvest.log) and the shards uploaded to the HF dataset orthogonalizing-rh/ortho under acts/oss_variants/shards (~/upload.log); ~/box_setup.log ends BOX_DONE.
 # The box is not destroyed by this script.
 set -e
 S="/usr/bin/ssh -F acts/oss_variants/ssh_config"
@@ -23,6 +23,6 @@ UV_HTTP_TIMEOUT=900 uv sync
 wait
 .venv/bin/python -c "import torch; print('cuda', torch.cuda.is_available(), [torch.cuda.get_device_name(d) for d in range(torch.cuda.device_count())])"
 .venv/bin/python oss_variants.py harvest > ~/harvest.log 2>&1
-.venv/bin/hf upload eekay/ortho acts/oss_variants/shards acts/oss_variants/shards --repo-type dataset > ~/upload.log 2>&1
+.venv/bin/hf upload orthogonalizing-rh/ortho acts/oss_variants/shards acts/oss_variants/shards --repo-type dataset > ~/upload.log 2>&1
 echo BOX_DONE
 EOS

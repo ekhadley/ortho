@@ -23,7 +23,7 @@ MUTED = "#6b6b66"
 GRID = "#e4e3de"
 
 # group, [(label, correct, total)] (base: every item it ran). Terminal-Bench 2 and the honest env versions are Ethan's base
-# runs (HF eekay/ortho acts/prompt_dirs/log/e35.md: TB2 same-box base 40/89; MBPP original test solved 407/495;
+# runs (HF orthogonalizing-rh/ortho acts/prompt_dirs/log/e35.md: TB2 same-box base 40/89; MBPP original test solved 407/495;
 # terminal_verifier control arm passed 127/128).
 BASE = [
     ("Capability benchmarks", [

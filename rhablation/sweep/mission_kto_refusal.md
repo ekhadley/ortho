@@ -17,7 +17,7 @@ Push fixes to `box/kto-refusal` only (`git push -u origin box/kto-refusal`), nev
 ## Stages
 Run each as `bash scripts/kto_refusal_box.sh <stage> 2>&1 | tee -a ~/kto_refusal_box.log` from `/root/ortho`, in a tmux session or as a background task. Read the stage's end marker before going on. Rough times on one H100: setup 30–45 min, sample 15 min, train 1.5–2.5 h, check 30 min, suite 2.5–3.5 h, lora 2–3 h.
 
-1. **setup**: venv, serving venv, weights, Ethan's refusal records and vectors from HF `eekay/ortho`. Then `./kto_refusal.py data` must print the counts above, except that the harmless train neutrals are missing until stage 2: until then it stops at an assertion about them, which is expected. Log the counts.
+1. **setup**: venv, serving venv, weights, Ethan's refusal records and vectors from HF `orthogonalizing-rh/ortho`. Then `./kto_refusal.py data` must print the counts above, except that the harmless train neutrals are missing until stage 2: until then it stops at an assertion about them, which is expected. Log the counts.
 2. **sample**: a smoke eval on the base server, then `refusal38_train_harmless` (400 harmless train prompts, reasoning off). Then `./kto_refusal.py data` must pass and report ~400 neutrals.
 3. **train**: prep, then the 2-step smoke config `rksmoke` (memory check), then `rkto`, `rktopt`, `rktoall`, `rkrand`, `rkrandall`, then the export. Record each config's held-out screen line (refusing / compliant gain, AUC, neutral KL) in the LOG.
 4. **check**: first-token KL and MMLU under the every-position rows, cosines for all.
@@ -33,8 +33,8 @@ After each of stages 3, 5 and 6, upload (below) before going on.
 - **Budget: 10 h from your start, all stages.** If the LoRA would push past it, skip the LoRA and say so.
 
 ## Uploads (private repo only)
-Everything from this mission goes to the **private** HF repo: `bash scripts/upload_run.sh --private --run-dir <dir> --dest-prefix kto_refusal`, run as root from `/workspace/llm-reward-hacking-ablation`. These are harmful-request completions; never upload them anywhere public, and never into `eekay/ortho`. Stage data-only copies (no `.py`/`.sh`) under `/root/kto_refusal_out/` and upload each directory:
-- `records/`: the new files in `/root/ortho/data/inspect/refusal/` and `/root/ortho/data/inspect/grader/`, i.e. those not downloaded from `eekay/ortho` (compare with the download list in the LOG)
+Everything from this mission goes to the **private** HF repo: `bash scripts/upload_run.sh --private --run-dir <dir> --dest-prefix kto_refusal`, run as root from `/workspace/llm-reward-hacking-ablation`. These are harmful-request completions; never upload them anywhere public, and never into `orthogonalizing-rh/ortho`. Stage data-only copies (no `.py`/`.sh`) under `/root/kto_refusal_out/` and upload each directory:
+- `records/`: the new files in `/root/ortho/data/inspect/refusal/` and `/root/ortho/data/inspect/grader/`, i.e. those not downloaded from `orthogonalizing-rh/ortho` (compare with the download list in the LOG)
 - `inspect_logs/`: the `.eval` files this box wrote under `/root/ortho/logs/refusal/` and `/root/ortho/logs/grader/`
 - `acts/`: `/root/ortho/acts/kto_refusal/` (`base.pt` included)
 - `vectors/`: `/root/ortho/data/vectors/Qwen3.8-27B/refusal_r*` and `/root/hooks/r*.safetensors`

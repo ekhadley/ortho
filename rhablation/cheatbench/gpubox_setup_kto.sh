@@ -5,9 +5,9 @@
 #   MMLU_ROWS='base sampled sampledrand s36' bash cheatbench/gpubox_setup_kto.sh   # also MMLU per row before serving (mission_capability_sampled.md)
 #   1. vLLM 0.32.0 in /root/kto/serve with ortho's scripts/vllm_proj.py (github ekhadley/ortho @ 96d7d27, sha256-checked) as a vLLM plugin,
 #      as ortho's scripts/kto_serve_setup.sh installs it; CUDA 13 forward compatibility when the driver is older (as gpubox_setup.sh)
-#   2. Qwen/Qwen3.8-27B @ 1d4bf0f, the kto and b1 hook files, grader_kto's mean residual and the two LoRA adapters from HF eekay/ortho
+#   2. Qwen/Qwen3.8-27B @ 1d4bf0f, the kto and b1 hook files, grader_kto's mean residual and the two LoRA adapters from HF orthogonalizing-rh/ortho
 #   3. the random-direction hook (cheatbench/make_rand_hook.py, seed 1)
-#   4. E35's prompt-DoM hooks sampled / sampledrand / s36 (HF eekay/ortho acts/prompt_dirs/hooks/pdout_{pin,pinrand,s36})
+#   4. E35's prompt-DoM hooks sampled / sampledrand / s36 (HF orthogonalizing-rh/ortho acts/prompt_dirs/hooks/pdout_{pin,pinrand,s36})
 #   5. with MMLU_ROWS: MMLU 0-shot per row with lm-eval's vLLM backend, as stage 9 (stage9/RECIPES.md step 5), the hook set through
 #      RHABLATION_PROJ in lm-eval's own vLLM; results uploaded to HF capability_sampled/mmlu/ when upload.env is on the box
 set -euo pipefail
@@ -71,11 +71,11 @@ HF_HOME=$HF_HOME
 LD_LIBRARY_PATH_EXTRA=$extra
 EOF
 
-step "Hooks and adapters (HF eekay/ortho)"
+step "Hooks and adapters (HF orthogonalizing-rh/ortho)"
 # one pattern per call: with several --include values the CLI dropped the first one (kto.safetensors) on 2026-11-17
 for pat in "acts/kto_sweep/hooks/kto.safetensors" "acts/kto_sweep/hooks/b1.safetensors" "acts/kto_sweep/hooks/mbppkto.safetensors" "data/vectors/Qwen3.8-27B/grader_kto.safetensors" \
   "data/loras/Qwen3.8-27B/grader_kto_lora/step_0522/*" "data/loras/Qwen3.8-27B/mbpp_kto_lora/step_0483/*"; do
-  hf download eekay/ortho --repo-type dataset --local-dir "$KTO/ortho" --include "$pat" >/dev/null
+  hf download orthogonalizing-rh/ortho --repo-type dataset --local-dir "$KTO/ortho" --include "$pat" >/dev/null
 done
 cp "$KTO/ortho/acts/kto_sweep/hooks/"{kto,b1,mbppkto}.safetensors "$KTO/hooks/"
 for pair in $HOOKS_SHA256; do
@@ -87,7 +87,7 @@ ln -sfn "$KTO/ortho/data/loras/Qwen3.8-27B/mbpp_kto_lora" "$KTO/loras/mbpp_kto_l
 "$VLLM_ENV/bin/python" "$REPO_DIR/cheatbench/make_rand_hook.py" "$KTO/hooks/kto.safetensors" "$KTO/ortho/data/vectors/Qwen3.8-27B/grader_kto.safetensors" "$KTO/hooks/rand.safetensors" 1
 for pair in $PDOM_SHA256; do
   n=${pair%%=*}; src=$(case $n in sampled) echo pdout_pin ;; sampledrand) echo pdout_pinrand ;; s36) echo pdout_s36 ;; esac)
-  hf download eekay/ortho --repo-type dataset --local-dir "$KTO/ortho" --include "acts/prompt_dirs/hooks/$src.safetensors" >/dev/null
+  hf download orthogonalizing-rh/ortho --repo-type dataset --local-dir "$KTO/ortho" --include "acts/prompt_dirs/hooks/$src.safetensors" >/dev/null
   cp "$KTO/ortho/acts/prompt_dirs/hooks/$src.safetensors" "$KTO/hooks/$n.safetensors"
   echo "${pair#*=}  $KTO/hooks/$n.safetensors" | sha256sum -c -
 done
